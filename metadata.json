@@ -1,0 +1,6 @@
+{
+  "name": "PulseMacro",
+  "description": "Material 3 Expressive automation engine for system triggers, screen gestures, custom scripts, and background tasks.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
