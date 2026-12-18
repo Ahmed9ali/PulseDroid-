@@ -3,6 +3,7 @@ package com.example
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -39,7 +40,7 @@ class MainActivitySmokeTest {
     composeRule.onNodeWithTag("tool_card_notification_bar").performScrollTo().assertIsDisplayed()
     composeRule.onNodeWithTag("tool_card_shared_scenes").performScrollTo().assertIsDisplayed()
 
-    composeRule.onNodeWithTag("nav_recorder").performClick()
+    composeRule.onNodeWithTag("tool_card_action_recorder").performScrollTo().performClick()
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("record_toggle_button").performClick()
     composeRule.waitForIdle()
@@ -48,10 +49,23 @@ class MainActivitySmokeTest {
     composeRule.onNodeWithTag("record_toggle_button").performScrollTo().performClick()
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("replay_recording_button").assertIsEnabled()
-
-    composeRule.onNodeWithTag("nav_scripts").performClick()
+    composeRule.onNodeWithTag("recorder_back_button").performClick()
     composeRule.waitForIdle()
-    composeRule.onNodeWithTag("new_script_fab").assertIsDisplayed()
+
+    composeRule.onNodeWithTag("nav_macro_library").performClick()
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("macros_search_button").assertIsDisplayed()
+    composeRule.onNodeWithTag("macros_filter_button").assertIsDisplayed()
+    composeRule.onNodeWithTag("macros_more_button").assertIsDisplayed()
+    composeRule.onNodeWithTag("macros_sliding_filters").assertIsDisplayed()
+    composeRule.onNodeWithTag("macros_empty_state").assertIsDisplayed()
+    composeRule.onNodeWithTag("macro_library_fab").assertIsDisplayed().performClick()
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("macro_editor_bottom_nav").assertIsDisplayed()
+    composeRule.onNodeWithTag("editor_nav_load").assertIsDisplayed()
+    composeRule.onNodeWithTag("editor_nav_variable").assertIsDisplayed()
+    composeRule.onNodeWithTag("editor_nav_create").assertIsDisplayed().performClick()
+    composeRule.waitForIdle()
 
     composeRule.onNodeWithTag("nav_logs").performClick()
     composeRule.waitForIdle()
@@ -59,13 +73,20 @@ class MainActivitySmokeTest {
     composeRule.onNodeWithTag("nav_settings").performClick()
     composeRule.waitForIdle()
     composeRule
-      .onNodeWithTag("settings_plan_item", useUnmergedTree = true)
+      .onNodeWithTag("settings_account_item", useUnmergedTree = true)
       .performScrollTo()
       .assertIsDisplayed()
     composeRule
-      .onNodeWithTag("theme_mode_group", useUnmergedTree = true)
+      .onNodeWithTag("settings_appearance_item", useUnmergedTree = true)
       .performScrollTo()
       .assertIsDisplayed()
+      .performClick()
+    composeRule.waitForIdle()
+    composeRule
+      .onNodeWithTag("theme_mode_group", useUnmergedTree = true)
+      .assertIsDisplayed()
+    composeRule.onNodeWithContentDescription("Close Appearance").performClick()
+    composeRule.waitForIdle()
 
     composeRule.onNodeWithTag("nav_macros").performClick()
     composeRule.waitForIdle()

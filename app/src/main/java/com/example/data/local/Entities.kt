@@ -3,6 +3,7 @@ package com.example.data.local
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import androidx.room.TypeConverter
+import com.example.data.preferences.GlobalVariableItem
 import com.example.domain.model.CustomScript
 import com.example.domain.model.ExecutionLog
 import com.example.domain.model.ExecutionStatus
@@ -50,6 +51,15 @@ class MacroTypeConverters {
       .getOrDefault(emptyList())
 
   @TypeConverter
+  fun fromLocalVariableList(list: List<GlobalVariableItem>): String =
+    MacroJson.instance.encodeToString(list)
+
+  @TypeConverter
+  fun toLocalVariableList(raw: String): List<GlobalVariableItem> =
+    runCatching { MacroJson.instance.decodeFromString<List<GlobalVariableItem>>(raw) }
+      .getOrDefault(emptyList())
+
+  @TypeConverter
   fun fromCategory(category: MacroCategory): String = category.name
 
   @TypeConverter
@@ -71,9 +81,11 @@ data class MacroEntity(
   val description: String,
   val category: MacroCategory,
   val isEnabled: Boolean,
+  val isFavorite: Boolean = false,
   val triggers: List<MacroTrigger>,
   val actions: List<MacroAction>,
   val constraints: List<MacroConstraint>,
+  val localVariables: List<GlobalVariableItem> = emptyList(),
   val runCount: Int,
   val lastRunAt: Long?,
   val createdAt: Long,
@@ -86,9 +98,11 @@ data class MacroEntity(
       description = description,
       category = category,
       isEnabled = isEnabled,
+      isFavorite = isFavorite,
       triggers = triggers,
       actions = actions,
       constraints = constraints,
+      localVariables = localVariables,
       runCount = runCount,
       lastRunAt = lastRunAt,
       createdAt = createdAt,
@@ -103,9 +117,11 @@ fun Macro.toEntity(): MacroEntity =
     description = description,
     category = category,
     isEnabled = isEnabled,
+    isFavorite = isFavorite,
     triggers = triggers,
     actions = actions,
     constraints = constraints,
+    localVariables = localVariables,
     runCount = runCount,
     lastRunAt = lastRunAt,
     createdAt = createdAt,

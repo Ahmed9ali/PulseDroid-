@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -29,6 +30,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -116,8 +118,11 @@ fun ActionRecorderScreen(
     normEndY: Float?,
   ) -> Unit,
   onOpenAccessibilitySettings: () -> Unit,
+  onBack: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  BackHandler(onBack = onBack)
+
   val context = LocalContext.current
   val haptics = LocalHapticEngine.current
   val pulseColors = LocalPulseColors.current
@@ -137,6 +142,17 @@ fun ActionRecorderScreen(
       PulseTopAppBar(
         title = "Action Recorder",
         scrollBehavior = scrollBehavior,
+        navigationIcon = {
+          IconButton(
+            onClick = {
+              haptics.click()
+              onBack()
+            },
+            modifier = Modifier.testTag("recorder_back_button"),
+          ) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+          }
+        },
         actions = {
           if (recordedSteps.isNotEmpty() && !isRecording && !isReplaying) {
             IconButton(

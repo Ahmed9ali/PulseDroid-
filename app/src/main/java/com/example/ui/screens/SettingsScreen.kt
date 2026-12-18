@@ -7,19 +7,26 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Brightness6
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.DoNotDisturbOn
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -27,12 +34,13 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.SettingsSuggest
 import androidx.compose.material.icons.filled.Vibration
-import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Slider
@@ -40,7 +48,13 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -80,6 +94,7 @@ fun SettingsScreen(
   val context = LocalContext.current
   val haptics = LocalHapticEngine.current
   val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+  var showAppearanceSheet by rememberSaveable { mutableStateOf(false) }
 
   val notifPermissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -88,7 +103,6 @@ fun SettingsScreen(
 
   val accessibilityActive = isAccessibilityConnected || diagnostics.isAccessibilityActive
   val engineGroupCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) 5 else 4
-  val appearanceGroupCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 2 else 1
   val hapticsGroupCount = 2
 
   val itemColors =
@@ -99,7 +113,7 @@ fun SettingsScreen(
     containerColor = MaterialTheme.colorScheme.background,
     topBar = {
       PulseTopAppBar(
-        title = "Engine & Settings",
+        title = "Settings",
         scrollBehavior = scrollBehavior,
       )
     },
@@ -113,341 +127,460 @@ fun SettingsScreen(
       verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SettingsGroupLabel("Account & Premium Plan")
+        SettingsGroupLabel("Account")
+        SegmentedListItem(
+          onClick = {
+            haptics.click()
+            onOpenAccountSheet()
+          },
+          shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
+          colors = itemColors,
+          modifier = Modifier.testTag("settings_account_item"),
+          leadingContent = {
+            SettingsLeadingIcon(
+              icon = Icons.Filled.AccountCircle,
+              active = account.hasAccount || account.isPremium,
+            )
+          },
+          supportingContent = {
+            val statusSummary =
+              if (account.hasAccount) {
+                "${account.fullName} • ${account.status(nowMs).badgeText}"
+              } else {
+                "Create account • ${account.formattedTrialCountdown(nowMs)}"
+              }
+            Text(
+              text = statusSummary,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+            )
+          },
+          trailingContent = {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              StatusBadge(
+                isGranted = account.isPremium || !account.isTrialExpired(nowMs),
+                activeText = if (account.isPremium) "Pro" else "2-Day Free",
+                pendingText = "Expired",
+              )
+              Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = "Open Manage Account",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          },
+        ) {
+          Text("Manage Account")
+        }
+      }
+
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsGroupLabel("Appearance")
+        SegmentedListItem(
+          onClick = {
+            haptics.click()
+            showAppearanceSheet = true
+          },
+          shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
+          colors = itemColors,
+          modifier = Modifier.testTag("settings_appearance_item"),
+          leadingContent = {
+            SettingsLeadingIcon(icon = Icons.Filled.Palette, active = true)
+          },
+          supportingContent = {
+            val appearanceSummary =
+              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                "Theme: ${preferences.themeMode.label} • " +
+                  if (preferences.dynamicColor) "Dynamic color on" else "System blue"
+              } else {
+                "Theme: ${preferences.themeMode.label}"
+              }
+            Text(
+              text = appearanceSummary,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+            )
+          },
+          trailingContent = {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              StatusBadge(
+                isGranted = true,
+                activeText = preferences.themeMode.label,
+                pendingText = preferences.themeMode.label,
+              )
+              Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = "Open Appearance Settings",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          },
+        ) {
+          Text("Appearance")
+        }
+      }
+
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsGroupLabel("Automation & Permissions")
         Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
           SegmentedListItem(
-            onClick = {
-              haptics.click()
-              onOpenAccountSheet()
-            },
-            shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
+            onClick = { onToggleBackgroundEngine(!preferences.backgroundEngineEnabled) },
+            shapes = ListItemDefaults.segmentedShapes(index = 0, count = engineGroupCount),
             colors = itemColors,
-            modifier = Modifier.testTag("settings_account_item"),
             leadingContent = {
               SettingsLeadingIcon(
-                icon = Icons.Filled.AccountCircle,
-                active = account.hasAccount,
+                icon = Icons.Filled.SettingsSuggest,
+                active = preferences.backgroundEngineEnabled,
               )
             },
             supportingContent = {
               Text(
-                if (account.hasAccount)
-                  "${account.email.ifBlank { account.roleType.label }} • ${account.roleType.label}"
-                else "Tap to create your account & manage 2-day trial"
+                if (isServiceRunning) "Running foreground listener & periodic ticks"
+                else "Paused — enable for automatic background triggers"
               )
             },
             trailingContent = {
-              StatusBadge(isGranted = account.hasAccount, pendingText = "Create")
+              PhysicsSwitch(
+                checked = preferences.backgroundEngineEnabled,
+                onCheckedChange = onToggleBackgroundEngine,
+                modifier = Modifier.testTag("settings_engine_switch"),
+              )
             },
           ) {
-            Text(if (account.hasAccount) account.fullName else "Create Account (2 Days Free)")
+            Text("Persistent Background Service")
           }
 
           SegmentedListItem(
             onClick = {
               haptics.click()
-              onOpenAccountSheet()
+              runCatching {
+                context.startActivity(
+                  Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+              }
             },
-            shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
+            shapes = ListItemDefaults.segmentedShapes(index = 1, count = engineGroupCount),
             colors = itemColors,
-            modifier = Modifier.testTag("settings_plan_item"),
             leadingContent = {
               SettingsLeadingIcon(
-                icon = Icons.Filled.WorkspacePremium,
-                active = !account.isTrialExpired(nowMs),
+                icon = Icons.Filled.AccessibilityNew,
+                active = accessibilityActive,
               )
             },
-            supportingContent = { Text(account.formattedTrialCountdown(nowMs)) },
+            supportingContent = {
+              Text(
+                if (accessibilityActive) "Active — taps, swipes & app triggers ready"
+                else "Required for screen taps, swipes & action capture"
+              )
+            },
             trailingContent = {
-              StatusBadge(isGranted = account.isPremium, pendingText = "Upgrade")
+              StatusBadge(isGranted = accessibilityActive, pendingText = "Set up")
             },
           ) {
-            Text(account.status(nowMs).badgeText)
+            Text("Accessibility UI & Gesture Engine")
+          }
+
+          SegmentedListItem(
+            onClick = {
+              haptics.click()
+              runCatching {
+                val intent =
+                  Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS).apply {
+                    data = Uri.parse("package:${context.packageName}")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                  }
+                context.startActivity(intent)
+              }
+            },
+            shapes = ListItemDefaults.segmentedShapes(index = 2, count = engineGroupCount),
+            colors = itemColors,
+            leadingContent = {
+              SettingsLeadingIcon(
+                icon = Icons.Filled.Brightness6,
+                active = diagnostics.canWriteSettings,
+              )
+            },
+            supportingContent = {
+              Text(
+                if (diagnostics.canWriteSettings) "Granted — brightness & auto-rotate automated"
+                else "Needed for brightness & auto-rotate actions"
+              )
+            },
+            trailingContent = {
+              StatusBadge(isGranted = diagnostics.canWriteSettings, pendingText = "Grant")
+            },
+          ) {
+            Text("Modify System Settings")
+          }
+
+          SegmentedListItem(
+            onClick = {
+              haptics.click()
+              runCatching {
+                context.startActivity(
+                  Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+              }
+            },
+            shapes = ListItemDefaults.segmentedShapes(index = 3, count = engineGroupCount),
+            colors = itemColors,
+            leadingContent = {
+              SettingsLeadingIcon(
+                icon = Icons.Filled.DoNotDisturbOn,
+                active = diagnostics.hasDndPolicyAccess,
+              )
+            },
+            supportingContent = {
+              Text(
+                if (diagnostics.hasDndPolicyAccess) "Granted — Do Not Disturb automation ready"
+                else "Needed to toggle Do Not Disturb mode"
+              )
+            },
+            trailingContent = {
+              StatusBadge(isGranted = diagnostics.hasDndPolicyAccess, pendingText = "Grant")
+            },
+          ) {
+            Text("Do Not Disturb Policy Access")
+          }
+
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            SegmentedListItem(
+              onClick = {
+                haptics.click()
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+              },
+              shapes = ListItemDefaults.segmentedShapes(index = 4, count = engineGroupCount),
+              colors = itemColors,
+              leadingContent = {
+                SettingsLeadingIcon(
+                  icon = Icons.Filled.NotificationsActive,
+                  active = diagnostics.hasPostNotifications,
+                )
+              },
+              supportingContent = {
+                Text(
+                  if (diagnostics.hasPostNotifications)
+                    "Granted — macro alerts & engine status active"
+                  else "Required for macro alert notifications on Android 13+"
+                )
+              },
+              trailingContent = {
+                StatusBadge(isGranted = diagnostics.hasPostNotifications, pendingText = "Allow")
+              },
+            ) {
+              Text("Post Notifications")
+            }
           }
         }
       }
 
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          SettingsGroupLabel("Automation Engine & Access")
-          Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-            SegmentedListItem(
-              onClick = { onToggleBackgroundEngine(!preferences.backgroundEngineEnabled) },
-              shapes = ListItemDefaults.segmentedShapes(index = 0, count = engineGroupCount),
-              colors = itemColors,
-              leadingContent = {
-                SettingsLeadingIcon(
-                  icon = Icons.Filled.SettingsSuggest,
-                  active = preferences.backgroundEngineEnabled,
-                )
-              },
-              supportingContent = {
-                Text(
-                  if (isServiceRunning) "Running foreground listener & periodic ticks"
-                  else "Paused — enable for automatic background triggers"
-                )
-              },
-              trailingContent = {
-                PhysicsSwitch(
-                  checked = preferences.backgroundEngineEnabled,
-                  onCheckedChange = onToggleBackgroundEngine,
-                  modifier = Modifier.testTag("settings_engine_switch"),
-                )
-              },
-            ) {
-              Text("Persistent Background Service")
-            }
-
-            SegmentedListItem(
-              onClick = {
-                haptics.click()
-                runCatching {
-                  context.startActivity(
-                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                  )
-                }
-              },
-              shapes = ListItemDefaults.segmentedShapes(index = 1, count = engineGroupCount),
-              colors = itemColors,
-              leadingContent = {
-                SettingsLeadingIcon(
-                  icon = Icons.Filled.AccessibilityNew,
-                  active = accessibilityActive,
-                )
-              },
-              supportingContent = {
-                Text(
-                  if (accessibilityActive) "Active — taps, swipes & app triggers ready"
-                  else "Required for screen taps, swipes & action capture"
-                )
-              },
-              trailingContent = {
-                StatusBadge(isGranted = accessibilityActive, pendingText = "Set up")
-              },
-            ) {
-              Text("Accessibility UI & Gesture Engine")
-            }
-
-            SegmentedListItem(
-              onClick = {
-                haptics.click()
-                runCatching {
-                  val intent =
-                    Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS).apply {
-                      data = Uri.parse("package:${context.packageName}")
-                      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                  context.startActivity(intent)
-                }
-              },
-              shapes = ListItemDefaults.segmentedShapes(index = 2, count = engineGroupCount),
-              colors = itemColors,
-              leadingContent = {
-                SettingsLeadingIcon(
-                  icon = Icons.Filled.Brightness6,
-                  active = diagnostics.canWriteSettings,
-                )
-              },
-              supportingContent = {
-                Text(
-                  if (diagnostics.canWriteSettings) "Granted — brightness & auto-rotate automated"
-                  else "Needed for brightness & auto-rotate actions"
-                )
-              },
-              trailingContent = {
-                StatusBadge(isGranted = diagnostics.canWriteSettings, pendingText = "Grant")
-              },
-            ) {
-              Text("Modify System Settings")
-            }
-
-            SegmentedListItem(
-              onClick = {
-                haptics.click()
-                runCatching {
-                  context.startActivity(
-                    Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
-                      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                  )
-                }
-              },
-              shapes = ListItemDefaults.segmentedShapes(index = 3, count = engineGroupCount),
-              colors = itemColors,
-              leadingContent = {
-                SettingsLeadingIcon(
-                  icon = Icons.Filled.DoNotDisturbOn,
-                  active = diagnostics.hasDndPolicyAccess,
-                )
-              },
-              supportingContent = {
-                Text(
-                  if (diagnostics.hasDndPolicyAccess) "Granted — Do Not Disturb automation ready"
-                  else "Needed to toggle Do Not Disturb mode"
-                )
-              },
-              trailingContent = {
-                StatusBadge(isGranted = diagnostics.hasDndPolicyAccess, pendingText = "Grant")
-              },
-            ) {
-              Text("Do Not Disturb Policy Access")
-            }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-              SegmentedListItem(
-                onClick = {
-                  haptics.click()
-                  notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                },
-                shapes = ListItemDefaults.segmentedShapes(index = 4, count = engineGroupCount),
-                colors = itemColors,
-                leadingContent = {
-                  SettingsLeadingIcon(
-                    icon = Icons.Filled.NotificationsActive,
-                    active = diagnostics.hasPostNotifications,
-                  )
-                },
-                supportingContent = {
-                  Text(
-                    if (diagnostics.hasPostNotifications)
-                      "Granted — macro alerts & engine status active"
-                    else "Required for macro alert notifications on Android 13+"
-                  )
-                },
-                trailingContent = {
-                  StatusBadge(isGranted = diagnostics.hasPostNotifications, pendingText = "Allow")
-                },
-              ) {
-                Text("Post Notifications")
-              }
-            }
+        SettingsGroupLabel("Haptics & Sensors")
+        Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+          SegmentedListItem(
+            onClick = { onSetHapticsEnabled(!preferences.hapticsEnabled) },
+            shapes = ListItemDefaults.segmentedShapes(index = 0, count = hapticsGroupCount),
+            colors = itemColors,
+            leadingContent = {
+              SettingsLeadingIcon(
+                icon = Icons.Filled.Vibration,
+                active = preferences.hapticsEnabled,
+              )
+            },
+            supportingContent = {
+              Text("Spring ticks, toggle snaps & execution confirmation pulses")
+            },
+            trailingContent = {
+              PhysicsSwitch(
+                checked = preferences.hapticsEnabled,
+                onCheckedChange = onSetHapticsEnabled,
+                modifier = Modifier.testTag("haptics_switch"),
+              )
+            },
+          ) {
+            Text("Tactile Haptic Feedback")
           }
-        }
 
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          SettingsGroupLabel("Appearance")
-          Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-            SegmentedListItem(
-              onClick = {
-                haptics.tick()
-                val modes = ThemeMode.entries
-                onSetThemeMode(modes[(preferences.themeMode.ordinal + 1) % modes.size])
-              },
-              shapes = ListItemDefaults.segmentedShapes(index = 0, count = appearanceGroupCount),
-              colors = itemColors,
-              leadingContent = {
-                SettingsLeadingIcon(icon = Icons.Filled.Palette, active = true)
-              },
-              supportingContent = {
-                Column(
-                  modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                  verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                  Text("Current theme: ${preferences.themeMode.label}")
-                  ExpressiveConnectedFilterGroup(
-                    items = ThemeMode.entries,
-                    selectedItem = preferences.themeMode,
-                    labelProvider = { it.label },
-                    onSelect = onSetThemeMode,
-                    modifier = Modifier.testTag("theme_mode_group"),
-                  )
-                }
-              },
-            ) {
-              Text("Theme Mode")
-            }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-              SegmentedListItem(
-                onClick = { onSetDynamicColor(!preferences.dynamicColor) },
-                shapes = ListItemDefaults.segmentedShapes(index = 1, count = appearanceGroupCount),
-                colors = itemColors,
-                leadingContent = {
-                  SettingsLeadingIcon(
-                    icon = Icons.Filled.ColorLens,
-                    active = preferences.dynamicColor,
-                  )
-                },
-                supportingContent = {
-                  Text("Match wallpaper colors instead of System Blue")
-                },
-                trailingContent = {
-                  PhysicsSwitch(
-                    checked = preferences.dynamicColor,
-                    onCheckedChange = onSetDynamicColor,
-                    modifier = Modifier.testTag("dynamic_color_switch"),
-                  )
-                },
-              ) {
-                Text("Material You Dynamic Color")
+          SegmentedListItem(
+            onClick = { haptics.tick() },
+            shapes = ListItemDefaults.segmentedShapes(index = 1, count = hapticsGroupCount),
+            colors = itemColors,
+            leadingContent = {
+              SettingsLeadingIcon(icon = Icons.Filled.Sensors, active = true)
+            },
+            supportingContent = {
+              Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                Text(
+                  text =
+                    "${String.format(Locale.US, "%.1f", preferences.shakeSensitivity)} m/s² sensitivity",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Slider(
+                  value = preferences.shakeSensitivity,
+                  onValueChange = {
+                    haptics.tick()
+                    onSetShakeSensitivity(it)
+                  },
+                  valueRange = 11f..22f,
+                  colors =
+                    SliderDefaults.colors(
+                      thumbColor = MaterialTheme.colorScheme.primary,
+                      activeTrackColor = MaterialTheme.colorScheme.primary,
+                    ),
+                )
               }
-            }
-          }
-        }
-
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          SettingsGroupLabel("Haptics & Sensor Physics")
-          Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-            SegmentedListItem(
-              onClick = { onSetHapticsEnabled(!preferences.hapticsEnabled) },
-              shapes = ListItemDefaults.segmentedShapes(index = 0, count = hapticsGroupCount),
-              colors = itemColors,
-              leadingContent = {
-                SettingsLeadingIcon(
-                  icon = Icons.Filled.Vibration,
-                  active = preferences.hapticsEnabled,
-                )
-              },
-              supportingContent = {
-                Text("Spring ticks, toggle snaps & execution confirmation pulses")
-              },
-              trailingContent = {
-                PhysicsSwitch(
-                  checked = preferences.hapticsEnabled,
-                  onCheckedChange = onSetHapticsEnabled,
-                  modifier = Modifier.testTag("haptics_switch"),
-                )
-              },
-            ) {
-              Text("Tactile Haptic Feedback")
-            }
-
-            SegmentedListItem(
-              onClick = { haptics.tick() },
-              shapes = ListItemDefaults.segmentedShapes(index = 1, count = hapticsGroupCount),
-              colors = itemColors,
-              leadingContent = {
-                SettingsLeadingIcon(icon = Icons.Filled.Sensors, active = true)
-              },
-              supportingContent = {
-                Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                  Text(
-                    text = "${String.format(Locale.US, "%.1f", preferences.shakeSensitivity)} m/s² sensitivity",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                  Slider(
-                    value = preferences.shakeSensitivity,
-                    onValueChange = {
-                      haptics.tick()
-                      onSetShakeSensitivity(it)
-                    },
-                    valueRange = 11f..22f,
-                    colors =
-                      SliderDefaults.colors(
-                        thumbColor = MaterialTheme.colorScheme.primary,
-                        activeTrackColor = MaterialTheme.colorScheme.primary,
-                      ),
-                  )
-                }
-              },
-            ) {
-              Text("Shake Trigger Threshold")
-            }
+            },
+          ) {
+            Text("Shake Trigger Threshold")
           }
         }
       }
     }
   }
+
+  if (showAppearanceSheet) {
+    AppearanceSheet(
+      themeMode = preferences.themeMode,
+      dynamicColor = preferences.dynamicColor,
+      onSetThemeMode = onSetThemeMode,
+      onSetDynamicColor = onSetDynamicColor,
+      onDismiss = { showAppearanceSheet = false },
+    )
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AppearanceSheet(
+  themeMode: ThemeMode,
+  dynamicColor: Boolean,
+  onSetThemeMode: (ThemeMode) -> Unit,
+  onSetDynamicColor: (Boolean) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    containerColor = MaterialTheme.colorScheme.background,
+  ) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .navigationBarsPadding()
+          .padding(horizontal = 20.dp, vertical = 8.dp),
+      verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "Appearance",
+            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onBackground,
+          )
+          Text(
+            text = "Theme mode & color palette",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        IconButton(onClick = onDismiss) {
+          Icon(Icons.Filled.Close, contentDescription = "Close Appearance")
+        }
+      }
+
+      Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+      ) {
+        Column(
+          modifier = Modifier.fillMaxWidth().padding(18.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Palette,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+            )
+            Column {
+              Text("Theme Mode", style = MaterialTheme.typography.titleMedium)
+              Text(
+                text = "Current: ${themeMode.label}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+
+          ExpressiveConnectedFilterGroup(
+            items = ThemeMode.entries,
+            selectedItem = themeMode,
+            labelProvider = { it.label },
+            onSelect = onSetThemeMode,
+            modifier = Modifier.testTag("theme_mode_group"),
+          )
+        }
+      }
+
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        Surface(
+          onClick = { onSetDynamicColor(!dynamicColor) },
+          shape = MaterialTheme.shapes.extraLarge,
+          color = MaterialTheme.colorScheme.surfaceContainer,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.ColorLens,
+              contentDescription = null,
+              tint =
+                if (dynamicColor) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+              Text("Material You Dynamic Color", style = MaterialTheme.typography.titleMedium)
+              Text(
+                text = "Match wallpaper colors instead of System Blue",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            PhysicsSwitch(
+              checked = dynamicColor,
+              onCheckedChange = onSetDynamicColor,
+              modifier = Modifier.testTag("dynamic_color_switch"),
+            )
+          }
+        }
+      }
+
+      Spacer(Modifier.height(16.dp))
+    }
+  }
+}
 
 @Composable
 private fun SettingsGroupLabel(title: String) {
@@ -472,15 +605,19 @@ private fun SettingsLeadingIcon(icon: ImageVector, active: Boolean) {
 }
 
 @Composable
-private fun StatusBadge(isGranted: Boolean, pendingText: String) {
+private fun StatusBadge(
+  isGranted: Boolean,
+  pendingText: String,
+  activeText: String = "Active",
+) {
   Surface(
-    shape = RoundedCornerShape(12.dp),
+    shape = RoundedCornerShape(15.dp),
     color =
       if (isGranted) MaterialTheme.colorScheme.primaryContainer
       else MaterialTheme.colorScheme.surfaceContainerHigh,
   ) {
     Text(
-      text = if (isGranted) "Active" else pendingText,
+      text = if (isGranted) activeText else pendingText,
       style = MaterialTheme.typography.labelMedium,
       color =
         if (isGranted) MaterialTheme.colorScheme.onPrimaryContainer

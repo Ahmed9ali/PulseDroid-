@@ -349,7 +349,7 @@ fun ImportExportSheet(
             Text("Share Backup")
           }
           Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(15.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
           ) {
             Text(
@@ -665,7 +665,7 @@ fun StopWatchesSheet(
 internal fun SheetInlineStatusBanner(message: String?) {
   if (!message.isNullOrBlank()) {
     Surface(
-      shape = RoundedCornerShape(14.dp),
+      shape = RoundedCornerShape(15.dp),
       color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
       border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
     ) {

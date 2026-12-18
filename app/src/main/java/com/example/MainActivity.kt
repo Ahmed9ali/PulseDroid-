@@ -33,13 +33,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.FiberManualRecord
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
@@ -109,6 +107,7 @@ import com.example.ui.screens.GesturePickerScreen
 import com.example.ui.screens.GestureStudioMode
 import com.example.ui.screens.LogsScreen
 import com.example.ui.screens.MacroEditorScreen
+import com.example.ui.screens.MacroLibraryScreen
 import com.example.ui.screens.MacrosScreen
 import com.example.ui.screens.ScriptsScreen
 import com.example.ui.screens.SettingsScreen
@@ -119,6 +118,8 @@ import kotlinx.serialization.Serializable
 
 sealed interface PulseRoute {
   @Serializable data object Macros : PulseRoute
+
+  @Serializable data object MacroLibrary : PulseRoute
 
   @Serializable data object Recorder : PulseRoute
 
@@ -147,17 +148,16 @@ private val TOP_TABS =
   listOf(
     TopTab(PulseRoute.Macros, "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_macros"),
     TopTab(
-      PulseRoute.Recorder,
-      "Record",
-      Icons.Filled.FiberManualRecord,
-      Icons.Outlined.FiberManualRecord,
-      "nav_recorder",
+      PulseRoute.MacroLibrary,
+      "Macros",
+      Icons.Filled.Bolt,
+      Icons.Outlined.Bolt,
+      "nav_macro_library",
     ),
-    TopTab(PulseRoute.Scripts, "Scripts", Icons.Filled.Code, Icons.Outlined.Code, "nav_scripts"),
     TopTab(PulseRoute.Logs, "Logs", Icons.Filled.History, Icons.Outlined.History, "nav_logs"),
     TopTab(
       PulseRoute.Settings,
-      "Engine",
+      "Settings",
       Icons.Filled.Settings,
       Icons.Outlined.Settings,
       "nav_settings",
@@ -181,6 +181,7 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
   val haptics = rememberHapticEngine(enabled = prefs.hapticsEnabled)
 
   val allMacros by viewModel.allMacros.collectAsStateWithLifecycle()
+  val macroLastLogs by viewModel.macroLastLogMap.collectAsStateWithLifecycle()
   val scripts by viewModel.scripts.collectAsStateWithLifecycle()
   val logs by viewModel.executionLogs.collectAsStateWithLifecycle()
   val diagnostics by viewModel.diagnostics.collectAsStateWithLifecycle()
@@ -247,8 +248,7 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
       val isTopTab =
         currentDestination?.let { dest ->
           dest.hasRoute<PulseRoute.Macros>() ||
-            dest.hasRoute<PulseRoute.Recorder>() ||
-            dest.hasRoute<PulseRoute.Scripts>() ||
+            dest.hasRoute<PulseRoute.MacroLibrary>() ||
             dest.hasRoute<PulseRoute.Logs>() ||
             dest.hasRoute<PulseRoute.Settings>()
         } ?: true
@@ -266,7 +266,7 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                   bottom =
                     if (
                       currentDestination?.hasRoute<PulseRoute.Macros>() == true ||
-                        currentDestination?.hasRoute<PulseRoute.Scripts>() == true
+                        currentDestination?.hasRoute<PulseRoute.MacroLibrary>() == true
                     )
                       84.dp
                     else 0.dp
@@ -397,6 +397,8 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                   runningMacro = runningMacro,
                   workspaceTools = workspaceTools,
                   stopwatchNowMs = stopwatchNowMs,
+                  isRecordingActions = isRecordingActions,
+                  recordedStepsCount = recordedSteps.size,
                   onToggleMacro = viewModel::toggleMacro,
                   onRunMacro = viewModel::runMacroNow,
                   onEditMacro = { id -> navController.navigate(PulseRoute.MacroEditor(id)) },
@@ -413,10 +415,10 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                     }
                   },
                   onOpenTool = { tool ->
-                    if (tool == DashboardTool.ADD_MACRO) {
-                      openCreateMacro()
-                    } else {
-                      viewModel.openToolSheet(tool)
+                    when (tool) {
+                      DashboardTool.ADD_MACRO -> openCreateMacro()
+                      DashboardTool.ACTION_RECORDER -> navController.navigate(PulseRoute.Recorder)
+                      else -> viewModel.openToolSheet(tool)
                     }
                   },
                 )
@@ -456,6 +458,32 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                       )
                     }
                   },
+                  onBack = { navController.popBackStack() },
+                )
+              }
+
+              composable<PulseRoute.MacroLibrary> {
+                val openCreateMacro = {
+                  if (accountProfile.isTrialExpired(nowMs)) {
+                    viewModel.openAccountSheet()
+                  } else {
+                    navController.navigate(PulseRoute.MacroEditor(-1L))
+                  }
+                }
+                MacroLibraryScreen(
+                  macros = allMacros,
+                  macroLastLogs = macroLastLogs,
+                  runningMacro = runningMacro,
+                  onToggleMacro = viewModel::toggleMacro,
+                  onToggleFavorite = viewModel::toggleMacroFavorite,
+                  onRunMacro = viewModel::runMacroNow,
+                  onEditMacro = { id -> navController.navigate(PulseRoute.MacroEditor(id)) },
+                  onCreateMacro = openCreateMacro,
+                  onDuplicateMacro = viewModel::duplicateMacro,
+                  onDeleteMacro = viewModel::deleteMacro,
+                  onSetAllMacrosEnabled = viewModel::setAllMacrosEnabled,
+                  onOpenImportExport = { viewModel.openToolSheet(DashboardTool.IMPORT_EXPORT) },
+                  onOpenScriptsStudio = { navController.navigate(PulseRoute.Scripts) },
                 )
               }
 
@@ -466,6 +494,7 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                   onRunScript = viewModel::runScriptNow,
                   onSaveScript = { script -> viewModel.saveScript(script) },
                   onDeleteScript = viewModel::deleteScript,
+                  onBack = { navController.popBackStack() },
                 )
               }
 
@@ -512,6 +541,12 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                   MacroEditorScreen(
                     initialMacro = loadedMacro,
                     availableScripts = scripts,
+                    existingMacros = allMacros,
+                    actionBlocks = workspaceTools.actionBlocks,
+                    sharedScenes = workspaceTools.sharedScenes,
+                    globalVariables = workspaceTools.globalVariables,
+                    onSaveGlobalVariable = viewModel::upsertGlobalVariable,
+                    onDeleteGlobalVariable = viewModel::deleteGlobalVariable,
                     pickedCoordinates = pickedCoordinates,
                     onClearPickedCoordinates = { pickedCoordinates = null },
                     onOpenGestureStudioForAction = { actionType ->
@@ -635,21 +670,13 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
               onAddBlock = viewModel::addActionBlock,
               onDeleteBlock = viewModel::deleteActionBlock,
               onOpenRecorder = {
-                navController.navigate(PulseRoute.Recorder) {
-                  popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                  launchSingleTop = true
-                  restoreState = true
-                }
+                navController.navigate(PulseRoute.Recorder)
               },
               onOpenGestureStudio = {
                 navController.navigate(PulseRoute.GestureStudio(returnToEditor = false))
               },
               onOpenScripts = {
-                navController.navigate(PulseRoute.Scripts) {
-                  popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                  launchSingleTop = true
-                  restoreState = true
-                }
+                navController.navigate(PulseRoute.Scripts)
               },
               onDismiss = viewModel::dismissToolSheet,
             )
@@ -756,6 +783,7 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
             )
           }
           DashboardTool.ADD_MACRO,
+          DashboardTool.ACTION_RECORDER,
           null -> Unit
         }
       }

@@ -85,7 +85,7 @@ fun PluginsSheet(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
           ) {
             Surface(
-              shape = RoundedCornerShape(12.dp),
+              shape = RoundedCornerShape(15.dp),
               color = MaterialTheme.colorScheme.primaryContainer,
               modifier = Modifier.size(40.dp),
             ) {

@@ -7,6 +7,7 @@ import kotlinx.serialization.Serializable
 
 enum class DashboardTool(val label: String, val testTag: String) {
   ADD_MACRO("Add macro", "tool_card_add_macro"),
+  ACTION_RECORDER("Record", "tool_card_action_recorder"),
   ACTION_BLOCK("Action block", "tool_card_action_block"),
   IMPORT_EXPORT("Import & export", "tool_card_import_export"),
   GLOBAL_VARIABLES("Global variables", "tool_card_global_variables"),

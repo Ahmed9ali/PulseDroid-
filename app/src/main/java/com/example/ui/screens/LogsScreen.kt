@@ -161,7 +161,7 @@ fun LogsScreen(
                 .animateItem(
                   placementSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)
                 ),
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainer,
             border = BorderStroke(1.dp, tint.copy(alpha = 0.35f)),
           ) {

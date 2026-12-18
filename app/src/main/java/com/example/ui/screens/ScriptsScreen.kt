@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -84,6 +85,7 @@ fun ScriptsScreen(
   onRunScript: (CustomScript) -> Unit,
   onSaveScript: (CustomScript) -> Unit,
   onDeleteScript: (Long) -> Unit,
+  onBack: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val haptics = LocalHapticEngine.current
@@ -92,6 +94,7 @@ fun ScriptsScreen(
 
   var editingScript by remember { mutableStateOf<CustomScript?>(null) }
   BackHandler(enabled = editingScript != null) { editingScript = null }
+  BackHandler(enabled = editingScript == null && onBack != null) { onBack?.invoke() }
 
   var draftName by remember(editingScript?.id) { mutableStateOf(editingScript?.name ?: "") }
   var draftDesc by remember(editingScript?.id) { mutableStateOf(editingScript?.description ?: "") }
@@ -109,6 +112,19 @@ fun ScriptsScreen(
       PulseTopAppBar(
         title = "PulseScript Studio",
         scrollBehavior = scrollBehavior,
+        navigationIcon = {
+          if (onBack != null) {
+            IconButton(
+              onClick = {
+                haptics.click()
+                onBack()
+              },
+              modifier = Modifier.testTag("scripts_back_button"),
+            ) {
+              Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+          }
+        },
       )
     },
     floatingActionButton = {
@@ -266,7 +282,7 @@ fun ScriptsScreen(
                 minLines = 8,
                 maxLines = 16,
                 modifier = Modifier.fillMaxWidth().testTag("script_code_input"),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(16.dp),
               )
 
               Row(
@@ -322,7 +338,7 @@ fun ScriptsScreen(
               ) {
                 consoleState.result?.let { res ->
                   Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     border =
                       BorderStroke(
@@ -417,7 +433,7 @@ fun ScriptsScreen(
           }
           Spacer(Modifier.height(8.dp))
           Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
           ) {
             Text(

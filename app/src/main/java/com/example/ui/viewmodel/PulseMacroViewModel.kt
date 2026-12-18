@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -100,6 +101,20 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
       SharingStarted.WhileSubscribed(5000),
       emptyList(),
     )
+
+  val macroLastLogMap: StateFlow<Map<Long, ExecutionLog>> =
+    executionLogs
+      .map { logs ->
+        buildMap {
+          logs.forEach { log ->
+            val mId = log.macroId
+            if (mId != null && !containsKey(mId)) {
+              put(mId, log)
+            }
+          }
+        }
+      }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
   val userPreferences: StateFlow<UserPreferences> =
     prefsRepo.preferences.stateIn(
@@ -205,6 +220,24 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
 
   fun toggleMacro(macro: Macro, enabled: Boolean) {
     viewModelScope.launch { repository.toggleMacro(macro.id, enabled) }
+  }
+
+  fun toggleMacroFavorite(macro: Macro) {
+    val next = !macro.isFavorite
+    viewModelScope.launch {
+      repository.setMacroFavorite(macro.id, next)
+      _snackbarMessage.value =
+        if (next) "Added '${macro.name}' to Favorites"
+        else "Removed '${macro.name}' from Favorites"
+    }
+  }
+
+  fun setAllMacrosEnabled(enabled: Boolean) {
+    viewModelScope.launch {
+      repository.setAllMacrosEnabled(enabled)
+      _snackbarMessage.value =
+        if (enabled) "Enabled all macros" else "Disabled all macros"
+    }
   }
 
   private fun requireActiveTrialOrPremium(): Boolean {

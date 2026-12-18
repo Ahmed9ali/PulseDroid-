@@ -63,6 +63,12 @@ class MacroRepository(
   suspend fun toggleMacro(id: Long, enabled: Boolean) =
     macroDao.setMacroEnabled(id, enabled, System.currentTimeMillis())
 
+  suspend fun setAllMacrosEnabled(enabled: Boolean) =
+    macroDao.setAllMacrosEnabled(enabled, System.currentTimeMillis())
+
+  suspend fun setMacroFavorite(id: Long, favorite: Boolean) =
+    macroDao.setMacroFavorite(id, favorite, System.currentTimeMillis())
+
   suspend fun deleteMacro(id: Long) = macroDao.deleteMacroById(id)
 
   suspend fun duplicateMacro(macro: Macro): Long {

@@ -26,6 +26,12 @@ interface MacroDao {
   @Query("UPDATE macros SET isEnabled = :enabled, updatedAt = :updatedAt WHERE id = :id")
   suspend fun setMacroEnabled(id: Long, enabled: Boolean, updatedAt: Long)
 
+  @Query("UPDATE macros SET isEnabled = :enabled, updatedAt = :updatedAt")
+  suspend fun setAllMacrosEnabled(enabled: Boolean, updatedAt: Long)
+
+  @Query("UPDATE macros SET isFavorite = :favorite, updatedAt = :updatedAt WHERE id = :id")
+  suspend fun setMacroFavorite(id: Long, favorite: Boolean, updatedAt: Long)
+
   @Query("UPDATE macros SET runCount = runCount + 1, lastRunAt = :timestamp WHERE id = :id")
   suspend fun incrementRunStats(id: Long, timestamp: Long)
 

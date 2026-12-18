@@ -241,12 +241,12 @@ fun AccountAndPremiumSheet(
       ) {
         Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = "Account & Premium Plan",
+            text = "Manage Account",
             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onBackground,
           )
           Text(
-            text = "Free for 2 days • Upgrade anytime for lifetime access",
+            text = "Create account, 2-day free trial & premium plan",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -316,7 +316,7 @@ fun AccountAndPremiumSheet(
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           Text(
-            text = if (account.hasAccount) "Account Details" else "Create Your Account",
+            text = if (account.hasAccount) "Account Details" else "Create Account",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
           )

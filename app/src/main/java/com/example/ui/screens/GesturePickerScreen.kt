@@ -269,7 +269,7 @@ fun GesturePickerScreen(
 
           Surface(
             modifier = Modifier.align(Alignment.TopStart).padding(14.dp),
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f),
           ) {
             Text(

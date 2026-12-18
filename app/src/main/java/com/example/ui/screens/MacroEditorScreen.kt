@@ -30,7 +30,10 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DataObject
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.TouchApp
@@ -39,10 +42,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -64,7 +70,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.preferences.ActionBlockItem
+import com.example.data.preferences.GlobalVarType
+import com.example.data.preferences.GlobalVariableItem
+import com.example.data.preferences.SharedSceneItem
 import com.example.domain.model.ActionType
 import com.example.domain.model.ConstraintType
 import com.example.domain.model.CustomScript
@@ -78,6 +90,7 @@ import com.example.ui.components.ExpressiveConnectedFilterGroup
 import com.example.ui.components.PhysicsPressableCard
 import com.example.ui.components.PulseTopAppBar
 import com.example.ui.haptics.LocalHapticEngine
+import com.example.ui.theme.CodeTextStyle
 import com.example.ui.theme.LocalPulseColors
 import java.util.UUID
 import kotlin.math.roundToInt
@@ -88,11 +101,22 @@ private enum class PickerSection {
   CONSTRAINT,
 }
 
+private enum class EditorToolSheet {
+  LOAD,
+  VARIABLE,
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MacroEditorScreen(
   initialMacro: Macro?,
   availableScripts: List<CustomScript>,
+  existingMacros: List<Macro> = emptyList(),
+  actionBlocks: List<ActionBlockItem> = emptyList(),
+  sharedScenes: List<SharedSceneItem> = emptyList(),
+  globalVariables: List<GlobalVariableItem> = emptyList(),
+  onSaveGlobalVariable: (name: String, type: GlobalVarType, value: String) -> Unit = { _, _, _ -> },
+  onDeleteGlobalVariable: (String) -> Unit = {},
   pickedCoordinates: Map<String, String>?,
   onClearPickedCoordinates: () -> Unit,
   onOpenGestureStudioForAction: (ActionType) -> Unit,
@@ -118,6 +142,9 @@ fun MacroEditorScreen(
   }
   val constraints = remember(initialMacro?.id) {
     mutableStateListOf<MacroConstraint>().apply { addAll(initialMacro?.constraints.orEmpty()) }
+  }
+  val localVariables = remember(initialMacro?.id) {
+    mutableStateListOf<GlobalVariableItem>().apply { addAll(initialMacro?.localVariables.orEmpty()) }
   }
 
   // Receive picked coordinates back from Gesture Studio
@@ -179,9 +206,30 @@ fun MacroEditorScreen(
   }
 
   var activeSheet by remember { mutableStateOf<PickerSection?>(null) }
+  var activeToolSheet by remember { mutableStateOf<EditorToolSheet?>(null) }
   var pendingTriggerConfig by remember { mutableStateOf<TriggerType?>(null) }
   var pendingActionConfig by remember { mutableStateOf<ActionType?>(null) }
   var pendingConstraintConfig by remember { mutableStateOf<ConstraintType?>(null) }
+
+  val commitSaveMacro = {
+    haptics.confirm()
+    val finalName = name.trim().ifBlank { "Custom Automation" }
+    val finalDesc =
+      description.trim().ifBlank {
+        "${triggers.size} trigger(s) → ${actions.size} action(s)"
+      }
+    val result =
+      (initialMacro ?: Macro(name = finalName, description = finalDesc)).copy(
+        name = finalName,
+        description = finalDesc,
+        category = category,
+        triggers = triggers.toList(),
+        actions = actions.toList(),
+        constraints = constraints.toList(),
+        localVariables = localVariables.toList(),
+      )
+    onSaveMacro(result)
+  }
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
@@ -201,32 +249,57 @@ fun MacroEditorScreen(
         },
         actions = {
           Button(
-            onClick = {
-              haptics.confirm()
-              val finalName = name.trim().ifBlank { "Custom Automation" }
-              val finalDesc =
-                description.trim().ifBlank {
-                  "${triggers.size} trigger(s) → ${actions.size} action(s)"
-                }
-              val result =
-                (initialMacro ?: Macro(name = finalName, description = finalDesc)).copy(
-                  name = finalName,
-                  description = finalDesc,
-                  category = category,
-                  triggers = triggers.toList(),
-                  actions = actions.toList(),
-                  constraints = constraints.toList(),
-                )
-              onSaveMacro(result)
-            },
+            onClick = commitSaveMacro,
             modifier = Modifier.padding(end = 8.dp).testTag("save_macro_button"),
           ) {
             Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Save")
+            Text(if (initialMacro == null) "Create" else "Save")
           }
         },
       )
+    },
+    bottomBar = {
+      Column(modifier = Modifier.fillMaxWidth()) {
+        HorizontalDivider(
+          thickness = 0.5.dp,
+          color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+        )
+        NavigationBar(modifier = Modifier.testTag("macro_editor_bottom_nav")) {
+          NavigationBarItem(
+            selected = activeToolSheet == EditorToolSheet.LOAD,
+            onClick = {
+              haptics.click()
+              activeToolSheet = EditorToolSheet.LOAD
+            },
+            icon = { Icon(Icons.Filled.FolderOpen, contentDescription = "Load") },
+            label = { Text("Load") },
+            modifier = Modifier.testTag("editor_nav_load"),
+          )
+          NavigationBarItem(
+            selected = activeToolSheet == EditorToolSheet.VARIABLE,
+            onClick = {
+              haptics.click()
+              activeToolSheet = EditorToolSheet.VARIABLE
+            },
+            icon = { Icon(Icons.Filled.DataObject, contentDescription = "Variable") },
+            label = { Text("Variable") },
+            modifier = Modifier.testTag("editor_nav_variable"),
+          )
+          NavigationBarItem(
+            selected = false,
+            onClick = commitSaveMacro,
+            icon = {
+              Icon(
+                Icons.Filled.CheckCircle,
+                contentDescription = if (initialMacro == null) "Create" else "Save",
+              )
+            },
+            label = { Text(if (initialMacro == null) "Create" else "Save") },
+            modifier = Modifier.testTag("editor_nav_create"),
+          )
+        }
+      }
     },
   ) { innerPadding ->
     LazyColumn(
@@ -268,10 +341,84 @@ fun MacroEditorScreen(
         }
       }
 
+      item(key = "quick_blocks_bar") {
+        Row(
+          modifier = Modifier.fillMaxWidth().testTag("editor_quick_blocks_row"),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          FilledTonalButton(
+            onClick = {
+              haptics.click()
+              activeSheet = PickerSection.TRIGGER
+            },
+            modifier = Modifier.weight(1f).testTag("quick_add_trigger_pill"),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+          ) {
+            Icon(
+              Icons.Filled.Bolt,
+              contentDescription = null,
+              tint = pulseColors.triggerAccent,
+              modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+              "Trigger (${triggers.size})",
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              style = MaterialTheme.typography.labelMedium,
+            )
+          }
+          FilledTonalButton(
+            onClick = {
+              haptics.click()
+              activeSheet = PickerSection.CONSTRAINT
+            },
+            modifier = Modifier.weight(1f).testTag("quick_add_constraint_pill"),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+          ) {
+            Icon(
+              Icons.Filled.Shield,
+              contentDescription = null,
+              tint = pulseColors.constraintAccent,
+              modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+              "Constraints (${constraints.size})",
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              style = MaterialTheme.typography.labelMedium,
+            )
+          }
+          FilledTonalButton(
+            onClick = {
+              haptics.click()
+              activeSheet = PickerSection.ACTION
+            },
+            modifier = Modifier.weight(1f).testTag("quick_add_action_pill"),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+          ) {
+            Icon(
+              Icons.Filled.PlayArrow,
+              contentDescription = null,
+              tint = pulseColors.actionAccent,
+              modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+              "Action (${actions.size})",
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              style = MaterialTheme.typography.labelMedium,
+            )
+          }
+        }
+      }
+
       // TRIGGERS SECTION
       item(key = "triggers_header") {
         SectionHeaderCard(
-          title = "Triggers",
+          title = "Trigger",
           subtitle = "Events that start this macro",
           icon = Icons.Filled.Bolt,
           accentColor = pulseColors.triggerAccent,
@@ -297,10 +444,39 @@ fun MacroEditorScreen(
         )
       }
 
+      // CONSTRAINTS SECTION
+      item(key = "constraints_header") {
+        SectionHeaderCard(
+          title = "Constraints",
+          subtitle = "Optional rules that must be true before running",
+          icon = Icons.Filled.Shield,
+          accentColor = pulseColors.constraintAccent,
+          containerColor = pulseColors.constraintContainer,
+          onAddClick = {
+            haptics.click()
+            activeSheet = PickerSection.CONSTRAINT
+          },
+          buttonTag = "add_constraint_button",
+        )
+      }
+
+      items(items = constraints, key = { "cn_${it.id}" }) { con ->
+        BlockStepRow(
+          title = con.label,
+          subtitle = con.summary,
+          accentColor = pulseColors.constraintAccent,
+          onDelete = {
+            haptics.reject()
+            constraints.remove(con)
+          },
+          modifier = Modifier.animateItem(placementSpec = spring()),
+        )
+      }
+
       // ACTIONS SECTION
       item(key = "actions_header") {
         SectionHeaderCard(
-          title = "Actions",
+          title = "Action",
           subtitle = "System settings, screen taps, or scripts to run",
           icon = Icons.Filled.PlayArrow,
           accentColor = pulseColors.actionAccent,
@@ -341,35 +517,6 @@ fun MacroEditorScreen(
             Modifier.animateItem(
               placementSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)
             ),
-        )
-      }
-
-      // CONSTRAINTS SECTION
-      item(key = "constraints_header") {
-        SectionHeaderCard(
-          title = "Constraints",
-          subtitle = "Optional rules that must be true before running",
-          icon = Icons.Filled.Shield,
-          accentColor = pulseColors.constraintAccent,
-          containerColor = pulseColors.constraintContainer,
-          onAddClick = {
-            haptics.click()
-            activeSheet = PickerSection.CONSTRAINT
-          },
-          buttonTag = "add_constraint_button",
-        )
-      }
-
-      items(items = constraints, key = { "cn_${it.id}" }) { con ->
-        BlockStepRow(
-          title = con.label,
-          subtitle = con.summary,
-          accentColor = pulseColors.constraintAccent,
-          onDelete = {
-            haptics.reject()
-            constraints.remove(con)
-          },
-          modifier = Modifier.animateItem(placementSpec = spring()),
         )
       }
 
@@ -519,6 +666,471 @@ fun MacroEditorScreen(
         pendingConstraintConfig = null
       },
     )
+  }
+
+  when (activeToolSheet) {
+    EditorToolSheet.LOAD -> {
+      LoadMacroTemplateSheet(
+        existingMacros = existingMacros.filter { it.id != initialMacro?.id },
+        actionBlocks = actionBlocks,
+        sharedScenes = sharedScenes,
+        onLoadTemplate = { tName, tDesc, tCat, tTriggers, tConstraints, tActions, tVars ->
+          haptics.confirm()
+          if (name.isBlank()) name = tName
+          if (description.isBlank()) description = tDesc
+          category = tCat
+          triggers.addAll(tTriggers.map { it.copy(id = UUID.randomUUID().toString()) })
+          constraints.addAll(tConstraints.map { it.copy(id = UUID.randomUUID().toString()) })
+          actions.addAll(tActions.map { it.copy(id = UUID.randomUUID().toString()) })
+          tVars.forEach { v ->
+            if (localVariables.none { it.name.equals(v.name, ignoreCase = true) }) {
+              localVariables += v.copy(id = UUID.randomUUID().toString())
+            }
+          }
+          activeToolSheet = null
+        },
+        onDismiss = { activeToolSheet = null },
+      )
+    }
+    EditorToolSheet.VARIABLE -> {
+      MacroVariablesSheet(
+        localVariables = localVariables,
+        globalVariables = globalVariables,
+        onSaveLocalVariable = { vName, vType, vValue ->
+          val clean = vName.trim()
+          if (clean.isNotBlank()) {
+            val idx = localVariables.indexOfFirst { it.name.equals(clean, ignoreCase = true) }
+            val item = GlobalVariableItem(name = clean, type = vType, value = vValue)
+            if (idx >= 0) {
+              localVariables[idx] = item.copy(id = localVariables[idx].id)
+            } else {
+              localVariables += item
+            }
+          }
+        },
+        onDeleteLocalVariable = { id -> localVariables.removeAll { it.id == id } },
+        onSaveGlobalVariable = onSaveGlobalVariable,
+        onDeleteGlobalVariable = onDeleteGlobalVariable,
+        onDismiss = { activeToolSheet = null },
+      )
+    }
+    null -> Unit
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LoadMacroTemplateSheet(
+  existingMacros: List<Macro>,
+  actionBlocks: List<ActionBlockItem>,
+  sharedScenes: List<SharedSceneItem>,
+  onLoadTemplate: (
+    name: String,
+    description: String,
+    category: MacroCategory,
+    triggers: List<MacroTrigger>,
+    constraints: List<MacroConstraint>,
+    actions: List<MacroAction>,
+    localVariables: List<GlobalVariableItem>,
+  ) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    containerColor = MaterialTheme.colorScheme.background,
+  ) {
+    LazyColumn(
+      modifier = Modifier.navigationBarsPadding(),
+      contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      item {
+        Text(
+          text = "Load Template or Block",
+          style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+        )
+        Text(
+          text = "Append triggers, constraints, and actions into this macro",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+
+      item {
+        Text(
+          text = "Quick Starter Presets",
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.primary,
+        )
+      }
+
+      item {
+        PhysicsPressableCard(
+          onClick = {
+            onLoadTemplate(
+              "Battery Saver Guard",
+              "Dim display to 25% when battery drops below 20%",
+              MacroCategory.BATTERY,
+              listOf(
+                MacroTrigger(
+                  id = UUID.randomUUID().toString(),
+                  type = TriggerType.BATTERY_LEVEL,
+                  label = "Battery BELOW 20%",
+                  summary = "Threshold: 20%",
+                  params = mapOf("threshold" to "20", "mode" to "BELOW"),
+                )
+              ),
+              listOf(
+                MacroConstraint(
+                  id = UUID.randomUUID().toString(),
+                  type = ConstraintType.SCREEN_IS_ON,
+                  label = "Screen Is On",
+                  summary = "Only run while display is awake",
+                )
+              ),
+              listOf(
+                MacroAction(
+                  id = UUID.randomUUID().toString(),
+                  type = ActionType.SET_BRIGHTNESS,
+                  label = "Brightness 25%",
+                  summary = "Level: 25%",
+                  params = mapOf("percent" to "25"),
+                )
+              ),
+              emptyList(),
+            )
+          }
+        ) {
+          Text("Battery Saver Guard", style = MaterialTheme.typography.titleMedium)
+          Text(
+            "Trigger: Battery < 20% • Constraint: Screen On • Action: Brightness 25%",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+
+      item {
+        PhysicsPressableCard(
+          onClick = {
+            onLoadTemplate(
+              "Night Bedtime Quiet",
+              "Enable Do Not Disturb and dim screen at night",
+              MacroCategory.SYSTEM,
+              listOf(
+                MacroTrigger(
+                  id = UUID.randomUUID().toString(),
+                  type = TriggerType.MANUAL_QUICK,
+                  label = "Manual / Quick Run",
+                  summary = "On-Demand",
+                )
+              ),
+              listOf(
+                MacroConstraint(
+                  id = UUID.randomUUID().toString(),
+                  type = ConstraintType.TIME_WINDOW,
+                  label = "22:00 – 7:00",
+                  summary = "Active hours",
+                  params = mapOf("startHour" to "22", "endHour" to "7"),
+                )
+              ),
+              listOf(
+                MacroAction(
+                  id = UUID.randomUUID().toString(),
+                  type = ActionType.SET_DND_MODE,
+                  label = "DND ON",
+                  summary = "Enabled: true",
+                  params = mapOf("enabled" to "true"),
+                ),
+                MacroAction(
+                  id = UUID.randomUUID().toString(),
+                  type = ActionType.SET_BRIGHTNESS,
+                  label = "Brightness 15%",
+                  summary = "Level: 15%",
+                  params = mapOf("percent" to "15"),
+                ),
+              ),
+              emptyList(),
+            )
+          }
+        ) {
+          Text("Night Bedtime Quiet", style = MaterialTheme.typography.titleMedium)
+          Text(
+            "Constraint: 22:00–07:00 • Actions: DND ON + Brightness 15%",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+
+      if (actionBlocks.isNotEmpty()) {
+        item {
+          Text(
+            text = "Action Blocks",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+          )
+        }
+        items(items = actionBlocks, key = { "ab_${it.id}" }) { block ->
+          PhysicsPressableCard(
+            onClick = {
+              onLoadTemplate(
+                block.name,
+                block.description,
+                MacroCategory.SYSTEM,
+                emptyList(),
+                emptyList(),
+                block.actions,
+                emptyList(),
+              )
+            }
+          ) {
+            Text(block.name, style = MaterialTheme.typography.titleMedium)
+            Text(
+              "${block.actions.size} action(s) • ${block.description}",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      }
+
+      if (sharedScenes.isNotEmpty()) {
+        item {
+          Text(
+            text = "Shared Scenes",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+          )
+        }
+        items(items = sharedScenes, key = { "ss_${it.id}" }) { scene ->
+          PhysicsPressableCard(
+            onClick = {
+              onLoadTemplate(
+                scene.title,
+                scene.summary,
+                MacroCategory.PRODUCTIVITY,
+                emptyList(),
+                emptyList(),
+                scene.actions,
+                emptyList(),
+              )
+            }
+          ) {
+            Text(scene.title, style = MaterialTheme.typography.titleMedium)
+            Text(
+              "${scene.category} • ${scene.summary}",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      }
+
+      if (existingMacros.isNotEmpty()) {
+        item {
+          Text(
+            text = "Saved Macros",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+          )
+        }
+        items(items = existingMacros, key = { "em_${it.id}" }) { m ->
+          PhysicsPressableCard(
+            onClick = {
+              onLoadTemplate(
+                "${m.name} Copy",
+                m.description,
+                m.category,
+                m.triggers,
+                m.constraints,
+                m.actions,
+                m.localVariables,
+              )
+            }
+          ) {
+            Text(m.name, style = MaterialTheme.typography.titleMedium)
+            Text(
+              "${m.triggers.size} trigger(s) • ${m.constraints.size} constraint(s) • ${m.actions.size} action(s)",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      }
+
+      item { Spacer(Modifier.height(16.dp)) }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MacroVariablesSheet(
+  localVariables: List<GlobalVariableItem>,
+  globalVariables: List<GlobalVariableItem>,
+  onSaveLocalVariable: (name: String, type: GlobalVarType, value: String) -> Unit,
+  onDeleteLocalVariable: (String) -> Unit,
+  onSaveGlobalVariable: (name: String, type: GlobalVarType, value: String) -> Unit,
+  onDeleteGlobalVariable: (String) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val haptics = LocalHapticEngine.current
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  var isLocalScope by remember { mutableStateOf(true) }
+  var varName by remember { mutableStateOf("") }
+  var varType by remember { mutableStateOf(GlobalVarType.STRING) }
+  var varValue by remember { mutableStateOf("") }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    containerColor = MaterialTheme.colorScheme.background,
+  ) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .navigationBarsPadding()
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = 20.dp, vertical = 10.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      Text(
+        text = "Macro Variables",
+        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+      )
+      Text(
+        text = "Manage local variables for this macro or shared global variables",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+
+      ExpressiveConnectedFilterGroup(
+        items = listOf(true, false),
+        selectedItem = isLocalScope,
+        labelProvider = { local -> if (local) "Local (${localVariables.size})" else "Global (${globalVariables.size})" },
+        onSelect = { isLocalScope = it },
+      )
+
+      Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+      ) {
+        Column(
+          modifier = Modifier.fillMaxWidth().padding(16.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Text(
+            text = if (isLocalScope) "Add Local Variable" else "Add Global Variable",
+            style = MaterialTheme.typography.titleSmall,
+          )
+          OutlinedTextField(
+            value = varName,
+            onValueChange = { varName = it },
+            label = { Text("Variable Name") },
+            placeholder = { Text("e.g., retry_count") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("editor_var_name_input"),
+          )
+          ExpressiveConnectedFilterGroup(
+            items = GlobalVarType.entries,
+            selectedItem = varType,
+            labelProvider = { it.label },
+            onSelect = { varType = it },
+          )
+          OutlinedTextField(
+            value = varValue,
+            onValueChange = { varValue = it },
+            label = { Text("Initial Value") },
+            placeholder = { Text(if (varType == GlobalVarType.BOOLEAN) "true / false" else "Value") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("editor_var_value_input"),
+          )
+          Button(
+            enabled = varName.isNotBlank(),
+            onClick = {
+              val clean = varName.trim()
+              if (clean.isNotBlank()) {
+                haptics.confirm()
+                if (isLocalScope) {
+                  onSaveLocalVariable(clean, varType, varValue)
+                } else {
+                  onSaveGlobalVariable(clean, varType, varValue)
+                }
+                varName = ""
+                varValue = ""
+              }
+            },
+            modifier = Modifier.fillMaxWidth().testTag("editor_save_var_button"),
+          ) {
+            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(if (isLocalScope) "Save Local Variable" else "Save Global Variable")
+          }
+        }
+      }
+
+      val activeList = if (isLocalScope) localVariables else globalVariables
+      if (activeList.isEmpty()) {
+        Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+          Text(
+            text =
+              if (isLocalScope) "No local variables on this macro yet."
+              else "No global variables created yet.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+          )
+        }
+      } else {
+        activeList.forEach { item ->
+          Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = item.name,
+                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                )
+                Text(
+                  text = "${item.type.label} = ${item.value.ifBlank { "\"\"" }}",
+                  style = CodeTextStyle,
+                  color = MaterialTheme.colorScheme.primary,
+                )
+              }
+              IconButton(
+                onClick = {
+                  haptics.reject()
+                  if (isLocalScope) onDeleteLocalVariable(item.id)
+                  else onDeleteGlobalVariable(item.id)
+                }
+              ) {
+                Icon(
+                  Icons.Filled.DeleteOutline,
+                  contentDescription = "Delete ${item.name}",
+                  tint = MaterialTheme.colorScheme.error,
+                )
+              }
+            }
+          }
+        }
+      }
+
+      Spacer(Modifier.height(16.dp))
+    }
   }
 }
 

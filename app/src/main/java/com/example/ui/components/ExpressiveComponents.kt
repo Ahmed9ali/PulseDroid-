@@ -475,7 +475,7 @@ fun ExpressiveBlockPill(
 ) {
   Surface(
     modifier = modifier,
-    shape = RoundedCornerShape(14.dp),
+    shape = RoundedCornerShape(15.dp),
     color = containerColor,
     border = BorderStroke(1.dp, accentColor.copy(alpha = 0.32f)),
   ) {

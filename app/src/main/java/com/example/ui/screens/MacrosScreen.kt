@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.DataObject
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.ImportExport
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -99,6 +100,8 @@ fun MacrosScreen(
   runningMacro: RunningMacroBanner?,
   workspaceTools: WorkspaceToolsState,
   stopwatchNowMs: Long,
+  isRecordingActions: Boolean,
+  recordedStepsCount: Int,
   onToggleMacro: (Macro, Boolean) -> Unit,
   onRunMacro: (Macro) -> Unit,
   onEditMacro: (Long) -> Unit,
@@ -201,6 +204,8 @@ fun MacrosScreen(
           macroCount = macros.size,
           workspaceTools = workspaceTools,
           stopwatchNowMs = stopwatchNowMs,
+          isRecordingActions = isRecordingActions,
+          recordedStepsCount = recordedStepsCount,
           onOpenTool = onOpenTool,
         )
       }
@@ -331,6 +336,8 @@ private fun FeatureDashboardGrid(
   macroCount: Int,
   workspaceTools: WorkspaceToolsState,
   stopwatchNowMs: Long,
+  isRecordingActions: Boolean,
+  recordedStepsCount: Int,
   onOpenTool: (DashboardTool) -> Unit,
 ) {
   val runningWatch = workspaceTools.stopwatches.firstOrNull { it.isRunning }
@@ -341,6 +348,12 @@ private fun FeatureDashboardGrid(
     } else {
       "${workspaceTools.stopwatches.size} timers"
     }
+  val recordSub =
+    when {
+      isRecordingActions -> "Recording..."
+      recordedStepsCount > 0 -> "$recordedStepsCount steps"
+      else -> "Capture actions"
+    }
 
   val cards =
     listOf(
@@ -348,6 +361,11 @@ private fun FeatureDashboardGrid(
         tool = DashboardTool.ADD_MACRO,
         icon = Icons.Filled.AddCircleOutline,
         subtitle = "$macroCount saved",
+      ),
+      FeatureCardSpec(
+        tool = DashboardTool.ACTION_RECORDER,
+        icon = Icons.Filled.FiberManualRecord,
+        subtitle = recordSub,
       ),
       FeatureCardSpec(
         tool = DashboardTool.ACTION_BLOCK,
@@ -604,7 +622,7 @@ private fun MacroDashboardCard(
       val extraSteps = (macro.actions.size - 1).coerceAtLeast(0) + macro.constraints.size
       if (extraSteps > 0 && !expanded) {
         Surface(
-          shape = RoundedCornerShape(12.dp),
+          shape = RoundedCornerShape(15.dp),
           color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
           Text(
