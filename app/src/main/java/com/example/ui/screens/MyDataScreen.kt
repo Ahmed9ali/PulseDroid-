@@ -21,21 +21,26 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Dataset
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -57,7 +62,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.example.data.preferences.DataGroupItem
+import com.example.data.preferences.DataTableItem
 import com.example.data.preferences.DefaultDataProfile
 import com.example.data.preferences.GroupDataWorkspace
 import com.example.ui.components.PhysicsPressableCard
@@ -77,6 +88,8 @@ private sealed interface RenameDataTarget {
     val groupId: String,
     val currentName: String,
   ) : RenameDataTarget
+
+  data class Table(val tableId: String, val currentName: String) : RenameDataTarget
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -84,8 +97,14 @@ private sealed interface RenameDataTarget {
 fun MyDataScreen(
   defaultProfiles: List<DefaultDataProfile>,
   groupWorkspaces: List<GroupDataWorkspace>,
+  dataTables: List<DataTableItem> = emptyList(),
   onGenerateNow: () -> Unit,
   onUploadFileContent: (fileName: String, rawText: String) -> Unit,
+  onCreateTable: (name: String, columns: List<String>) -> Unit = { _, _ -> },
+  onImportTableCsv: (name: String, rawText: String) -> Unit = { _, _ -> },
+  onOpenTable: (tableId: String) -> Unit = {},
+  onRenameTable: (tableId: String, newName: String) -> Unit = { _, _ -> },
+  onDeleteTable: (tableId: String) -> Unit = {},
   onOpenDefaultProfile: (String) -> Unit,
   onRenameDefaultProfile: (String, String) -> Unit,
   onDeleteDefaultProfile: (String) -> Unit,
@@ -101,6 +120,12 @@ fun MyDataScreen(
   val haptics = LocalHapticEngine.current
   val context = LocalContext.current
   val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
+  var showNewTableDialog by remember { mutableStateOf(false) }
+  var newTableName by remember { mutableStateOf("") }
+  var newTableCols by remember { mutableStateOf("dob, email, phone, password") }
+  var newTableCsvDraft by remember { mutableStateOf("") }
+  var newTablePasteMode by remember { mutableStateOf(false) }
 
   val uploadedFiles =
     remember(groupWorkspaces) {
@@ -153,6 +178,23 @@ fun MyDataScreen(
         actions = {
           IconButton(
             onClick = {
+              haptics.click()
+              newTableName = ""
+              newTableCols = "dob, email, phone, password"
+              newTableCsvDraft = ""
+              newTablePasteMode = false
+              showNewTableDialog = true
+            },
+            modifier = Modifier.testTag("my_data_new_table_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.TableChart,
+              contentDescription = "New Data Table",
+              tint = MaterialTheme.colorScheme.primary,
+            )
+          }
+          IconButton(
+            onClick = {
               haptics.confirm()
               onGenerateNow()
             },
@@ -186,7 +228,7 @@ fun MyDataScreen(
       }
     },
   ) { innerPadding ->
-    if (defaultProfiles.isEmpty() && uploadedFiles.isEmpty()) {
+    if (defaultProfiles.isEmpty() && uploadedFiles.isEmpty() && dataTables.isEmpty()) {
       Box(
         modifier =
           Modifier.fillMaxSize()
@@ -224,7 +266,7 @@ fun MyDataScreen(
             )
             Text(
               text =
-                "Tap the generate icon in the top bar to create profile data, or tap the upload button below to upload a file and modify its entries.",
+                "Create a Table for multi-row runs, tap generate for a profile, or upload a CSV/text file below.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               textAlign = TextAlign.Center,
@@ -238,13 +280,64 @@ fun MyDataScreen(
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
+        if (dataTables.isNotEmpty()) {
+          item(key = "tables_header") {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Text(
+                text = "Tables (${dataTables.size})",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              TextButton(
+                onClick = {
+                  newTableName = ""
+                  newTableCols = "dob, email, phone, password"
+                  newTableCsvDraft = ""
+                  newTablePasteMode = false
+                  showNewTableDialog = true
+                },
+                modifier = Modifier.heightIn(min = 48.dp),
+              ) {
+                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("New Table")
+              }
+            }
+          }
+          items(items = dataTables, key = { "tbl_${it.id}" }) { table ->
+            val colsPreview = table.columns.joinToString(", ")
+            MyDataItemCard(
+              title = table.name,
+              subtitle = "${table.rows.size} row(s) • ($colsPreview)",
+              badge = "Table",
+              icon = Icons.Filled.TableChart,
+              onClick = { onOpenTable(table.id) },
+              onRename = {
+                renameTarget = RenameDataTarget.Table(table.id, table.name)
+                renameDraft = table.name
+              },
+              onDelete = { onDeleteTable(table.id) },
+              modifier = Modifier.testTag("data_table_card_${table.id}"),
+            )
+          }
+        }
+
         if (uploadedFiles.isNotEmpty()) {
           item(key = "uploaded_header") {
             Text(
               text = "Uploaded Files (${uploadedFiles.size})",
               style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
               color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.padding(horizontal = 4.dp),
+              modifier =
+                Modifier.padding(
+                  start = 4.dp,
+                  end = 4.dp,
+                  top = if (dataTables.isNotEmpty()) 6.dp else 0.dp,
+                ),
             )
           }
           items(items = uploadedFiles, key = { "uf_${it.workspaceId}_${it.group.id}" }) { item ->
@@ -281,7 +374,7 @@ fun MyDataScreen(
                 Modifier.padding(
                   start = 4.dp,
                   end = 4.dp,
-                  top = if (uploadedFiles.isNotEmpty()) 6.dp else 0.dp,
+                  top = if (uploadedFiles.isNotEmpty() || dataTables.isNotEmpty()) 6.dp else 0.dp,
                 ),
             )
           }
@@ -315,6 +408,7 @@ fun MyDataScreen(
           when (target) {
             is RenameDataTarget.Generated -> "Rename Generated Data"
             is RenameDataTarget.UploadedFile -> "Rename Uploaded File"
+            is RenameDataTarget.Table -> "Rename Data Table"
           }
         )
       },
@@ -338,6 +432,8 @@ fun MyDataScreen(
                 onRenameDefaultProfile(target.profileId, renameDraft)
               is RenameDataTarget.UploadedFile ->
                 onRenameUploadedFile(target.workspaceId, target.groupId, renameDraft)
+              is RenameDataTarget.Table ->
+                onRenameTable(target.tableId, renameDraft)
             }
             renameTarget = null
           },
@@ -346,6 +442,101 @@ fun MyDataScreen(
         }
       },
       dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel") } },
+    )
+  }
+
+  if (showNewTableDialog) {
+    AlertDialog(
+      onDismissRequest = { showNewTableDialog = false },
+      title = { Text("Create Data Table") },
+      text = {
+        Column(
+          modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          OutlinedTextField(
+            value = newTableName,
+            onValueChange = { newTableName = it },
+            label = { Text("Table Name") },
+            placeholder = { Text("e.g., Signups") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("new_table_name_input"),
+          )
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!newTablePasteMode) {
+              FilledTonalButton(
+                onClick = { newTablePasteMode = false },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+              ) { Text("Columns", maxLines = 1) }
+              OutlinedButton(
+                onClick = { newTablePasteMode = true },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+              ) {
+                Icon(Icons.Filled.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Paste CSV", maxLines = 1)
+              }
+            } else {
+              OutlinedButton(
+                onClick = { newTablePasteMode = false },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+              ) { Text("Columns", maxLines = 1) }
+              FilledTonalButton(
+                onClick = { newTablePasteMode = true },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+              ) {
+                Icon(Icons.Filled.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Paste CSV", maxLines = 1)
+              }
+            }
+          }
+          if (!newTablePasteMode) {
+            OutlinedTextField(
+              value = newTableCols,
+              onValueChange = { newTableCols = it },
+              label = { Text("Columns (comma separated)") },
+              placeholder = { Text("dob, email, phone, password") },
+              singleLine = false,
+              minLines = 2,
+              modifier = Modifier.fillMaxWidth(),
+            )
+          } else {
+            OutlinedTextField(
+              value = newTableCsvDraft,
+              onValueChange = { newTableCsvDraft = it },
+              label = { Text("Paste CSV / TSV (first row = headers)") },
+              placeholder = { Text("dob,email,phone\n1995-04-10,a@example.com,5550101") },
+              minLines = 4,
+              maxLines = 8,
+              modifier = Modifier.fillMaxWidth(),
+            )
+          }
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            haptics.confirm()
+            val cleanName = newTableName.trim().ifBlank { "Signups" }
+            if (newTablePasteMode) {
+              if (newTableCsvDraft.isBlank()) {
+                onNotifyMessage("Paste CSV or TSV rows first")
+                return@Button
+              }
+              onImportTableCsv(cleanName, newTableCsvDraft)
+            } else {
+              val cols = newTableCols.split(',').map { it.trim() }.filter { it.isNotBlank() }
+              onCreateTable(cleanName, cols)
+            }
+            showNewTableDialog = false
+          },
+          modifier = Modifier.testTag("new_table_confirm_button"),
+        ) {
+          Text(if (newTablePasteMode) "Import Table" else "Create")
+        }
+      },
+      dismissButton = { TextButton(onClick = { showNewTableDialog = false }) { Text("Cancel") } },
     )
   }
 }

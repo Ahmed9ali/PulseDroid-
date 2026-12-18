@@ -7,6 +7,7 @@ import com.example.domain.model.MacroCategory
 import com.example.domain.model.MacroConstraint
 import com.example.domain.model.MacroTrigger
 import com.example.domain.model.TriggerType
+import com.example.engine.ScheduledRunItem
 import java.util.UUID
 import kotlinx.serialization.Serializable
 
@@ -212,11 +213,27 @@ data class GroupDataWorkspace(
 )
 
 @Serializable
+data class DataTableRow(
+  val id: String = UUID.randomUUID().toString(),
+  val cells: Map<String, String> = emptyMap(),
+)
+
+@Serializable
+data class DataTableItem(
+  val id: String = UUID.randomUUID().toString(),
+  val name: String,
+  val columns: List<String> = emptyList(),
+  val rows: List<DataTableRow> = emptyList(),
+  val createdAtMs: Long = System.currentTimeMillis(),
+)
+
+@Serializable
 data class MyDataBackupPayload(
   val version: Int = 1,
   val exportedAtMs: Long = System.currentTimeMillis(),
   val defaultDataProfiles: List<DefaultDataProfile> = emptyList(),
   val groupDataWorkspaces: List<GroupDataWorkspace> = emptyList(),
+  val dataTables: List<DataTableItem> = emptyList(),
 )
 
 @Serializable
@@ -235,6 +252,8 @@ data class WorkspaceToolsState(
   val templates: List<MacroTemplateItem> = defaultMacroTemplates(),
   val defaultDataProfiles: List<DefaultDataProfile> = emptyList(),
   val groupDataWorkspaces: List<GroupDataWorkspace> = emptyList(),
+  val dataTables: List<DataTableItem> = emptyList(),
+  val schedules: List<ScheduledRunItem> = emptyList(),
 )
 
 internal fun defaultNotificationBarConfig(): NotificationBarConfig =

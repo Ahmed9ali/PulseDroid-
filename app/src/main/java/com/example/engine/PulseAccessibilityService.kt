@@ -7,9 +7,13 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Path
 import android.graphics.Rect
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
+import android.text.InputType
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
@@ -28,10 +32,20 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 
 class PulseAccessibilityService : AccessibilityService() {
 
+  private var hudOverlayManager: RecorderHudOverlayManager? = null
+  private val mainHandler = Handler(Looper.getMainLooper())
+
   override fun onServiceConnected() {
     super.onServiceConnected()
     instance = this
     _isConnected.value = true
+    val app = applicationContext as? PulseApplication
+    if (app != null) {
+      hudOverlayManager = RecorderHudOverlayManager(this, app.actionRecorder)
+      if (app.actionRecorder.hudVisible.value) {
+        hudOverlayManager?.showHud()
+      }
+    }
   }
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -47,8 +61,22 @@ class PulseAccessibilityService : AccessibilityService() {
       }
     }
     val app = applicationContext as? PulseApplication ?: return
-    if (app.actionRecorder.isRecording.value && pkg != packageName) {
-      captureAccessibilityRecording(event, pkg, app.actionRecorder)
+
+    // Never record or re-pick events coming from our own package (including the HUD overlay)
+    val isExternalApp = !pkg.isNullOrBlank() && pkg != packageName && pkg != "com.android.systemui"
+    val repickId = app.actionRecorder.repickStepId.value
+    if (repickId != null && isExternalApp) {
+      if (handleRepickEvent(event, pkg.orEmpty(), repickId, app.actionRecorder)) {
+        return
+      }
+    }
+
+    if (
+      app.actionRecorder.phase.value == RecorderPhase.RECORDING &&
+        !app.actionRecorder.isPaused.value &&
+        isExternalApp
+    ) {
+      captureAccessibilityRecording(event, pkg.orEmpty(), app.actionRecorder)
     }
     when (event.eventType) {
       AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
@@ -73,73 +101,667 @@ class PulseAccessibilityService : AccessibilityService() {
     }
   }
 
+  private fun handleRepickEvent(
+    event: AccessibilityEvent,
+    pkg: String,
+    repickStepId: String,
+    recorder: ActionRecorderEngine,
+  ): Boolean {
+    if (
+      event.eventType != AccessibilityEvent.TYPE_VIEW_CLICKED &&
+        event.eventType != AccessibilityEvent.TYPE_VIEW_LONG_CLICKED &&
+        event.eventType != AccessibilityEvent.TYPE_VIEW_FOCUSED
+    ) {
+      return false
+    }
+    val meta = extractNodeSelectorMeta(event, pkg)
+    val verified =
+      meta.hasNode &&
+        countSelectorMatches(
+          root = rootInActiveWindow,
+          viewId = meta.viewId,
+          hint = meta.hint,
+          className = meta.className,
+          editableIndex = meta.editableIndex,
+          targetText = meta.text,
+          contentDesc = meta.contentDescription,
+        ) == 1
+    recorder.completeRepickStep(
+      stepId = repickStepId,
+      viewId = meta.viewId,
+      hint = meta.hint,
+      contentDescription = meta.contentDescription,
+      className = meta.className,
+      editableIndex = meta.editableIndex,
+      boundsHint = RecordedStep.encodeBounds(meta.bounds),
+      packageName = pkg,
+      verified = verified,
+      x = if (!meta.bounds.isEmpty) meta.bounds.centerX() else null,
+      y = if (!meta.bounds.isEmpty) meta.bounds.centerY() else null,
+      targetText = meta.text,
+    )
+    if (!meta.bounds.isEmpty) {
+      highlightTargetBounds(meta.bounds)
+      mainHandler.postDelayed({ highlightTargetBounds(null) }, 650L)
+    }
+    return true
+  }
+
   private fun captureAccessibilityRecording(
     event: AccessibilityEvent,
-    pkg: String?,
+    pkg: String,
     recorder: ActionRecorderEngine,
   ) {
+    // Ignore soft keyboard package transitions
+    if (pkg.contains("inputmethod", ignoreCase = true) || pkg.contains("keyboard", ignoreCase = true)) {
+      return
+    }
     when (event.eventType) {
       AccessibilityEvent.TYPE_VIEW_CLICKED -> {
-        val bounds = android.graphics.Rect()
-        event.source?.getBoundsInScreen(bounds)
-        val nodeText =
-          event.text.joinToString(" ").ifBlank {
-            event.contentDescription?.toString().orEmpty()
-          }
-        if (nodeText.isNotBlank()) {
-          recorder.recordStep(
-            kind = RecordedStepKind.CLICK_TEXT,
-            label = "Click '${nodeText.take(22)}'",
-            summary = "External UI click (${pkg.orEmpty()})",
-            params = mapOf("targetText" to nodeText),
+        val meta = extractNodeSelectorMeta(event, pkg)
+        val detectedType =
+          FieldTypeMapper.classify(
+            hint = meta.hint,
+            contentDescription = meta.contentDescription,
+            inputType = meta.inputType,
+            viewId = meta.viewId,
+            className = meta.className,
+            isPasswordNode = meta.isPassword,
           )
-        } else if (!bounds.isEmpty) {
-          val cx = bounds.centerX()
-          val cy = bounds.centerY()
-          recorder.recordStep(
-            kind = RecordedStepKind.TAP,
-            label = "Tap ($cx, $cy)",
-            summary = "Captured in ${pkg.orEmpty()}",
-            params = mapOf("x" to cx.toString(), "y" to cy.toString(), "durationMs" to "60"),
-          )
+        val verified =
+          meta.hasNode &&
+            countSelectorMatches(
+              root = rootInActiveWindow,
+              viewId = meta.viewId,
+              hint = meta.hint,
+              className = meta.className,
+              editableIndex = meta.editableIndex,
+              targetText = meta.text,
+              contentDesc = meta.contentDescription,
+            ) == 1
+
+        val boundsEncoded = RecordedStep.encodeBounds(meta.bounds)
+        val params = mutableMapOf<String, String>()
+        if (meta.text.isNotBlank()) params["targetText"] = meta.text
+        if (!meta.bounds.isEmpty) {
+          params["x"] = meta.bounds.centerX().toString()
+          params["y"] = meta.bounds.centerY().toString()
+          params["durationMs"] = "60"
         }
+
+        val kind =
+          if (meta.text.isNotBlank() || meta.viewId.isNotBlank()) RecordedStepKind.CLICK_TEXT
+          else RecordedStepKind.TAP
+        val label =
+          when {
+            detectedType == FieldType.CHECKBOX ->
+              "Toggle '${meta.text.ifBlank { meta.contentDescription.ifBlank { "Checkbox" } }.take(22)}'"
+            meta.text.isNotBlank() -> "Click '${meta.text.take(22)}'"
+            meta.contentDescription.isNotBlank() -> "Click '${meta.contentDescription.take(22)}'"
+            meta.viewId.isNotBlank() -> "Click ${meta.viewId.substringAfterLast('/')}"
+            !meta.bounds.isEmpty -> "Tap (${meta.bounds.centerX()}, ${meta.bounds.centerY()})"
+            else -> return
+          }
+        recorder.recordStep(
+          kind = kind,
+          label = label,
+          summary =
+            if (!meta.hasNode) "No node exposed ($pkg) — fallback coords"
+            else "UI click in $pkg",
+          params = params,
+          fieldType = if (detectedType == FieldType.CHECKBOX) FieldType.CHECKBOX.key else FieldType.UNKNOWN.key,
+          viewId = meta.viewId,
+          hint = meta.hint,
+          contentDescription = meta.contentDescription,
+          className = meta.className,
+          editableIndex = meta.editableIndex,
+          boundsHint = boundsEncoded,
+          verified = verified,
+          packageName = pkg,
+        )
       }
       AccessibilityEvent.TYPE_VIEW_LONG_CLICKED -> {
-        val bounds = android.graphics.Rect()
-        event.source?.getBoundsInScreen(bounds)
-        if (!bounds.isEmpty) {
-          val cx = bounds.centerX()
-          val cy = bounds.centerY()
-          recorder.recordStep(
-            kind = RecordedStepKind.LONG_PRESS,
-            label = "Long Press ($cx, $cy)",
-            summary = "Captured in ${pkg.orEmpty()}",
-            params = mapOf("x" to cx.toString(), "y" to cy.toString(), "durationMs" to "750"),
-          )
+        val meta = extractNodeSelectorMeta(event, pkg)
+        val verified =
+          meta.hasNode &&
+            countSelectorMatches(
+              root = rootInActiveWindow,
+              viewId = meta.viewId,
+              hint = meta.hint,
+              className = meta.className,
+              editableIndex = meta.editableIndex,
+              targetText = meta.text,
+              contentDesc = meta.contentDescription,
+            ) == 1
+        val params = mutableMapOf<String, String>()
+        if (meta.text.isNotBlank()) params["targetText"] = meta.text
+        if (!meta.bounds.isEmpty) {
+          params["x"] = meta.bounds.centerX().toString()
+          params["y"] = meta.bounds.centerY().toString()
+          params["durationMs"] = "750"
         }
+        val label =
+          when {
+            meta.text.isNotBlank() -> "Long press '${meta.text.take(20)}'"
+            meta.viewId.isNotBlank() -> "Long press ${meta.viewId.substringAfterLast('/')}"
+            !meta.bounds.isEmpty -> "Long Press (${meta.bounds.centerX()}, ${meta.bounds.centerY()})"
+            else -> return
+          }
+        recorder.recordStep(
+          kind = RecordedStepKind.LONG_PRESS,
+          label = label,
+          summary = if (!meta.hasNode) "No node exposed ($pkg)" else "Long press in $pkg",
+          params = params,
+          viewId = meta.viewId,
+          hint = meta.hint,
+          contentDescription = meta.contentDescription,
+          className = meta.className,
+          editableIndex = meta.editableIndex,
+          boundsHint = RecordedStep.encodeBounds(meta.bounds),
+          verified = verified,
+          packageName = pkg,
+        )
       }
       AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
-        val typed = event.text.joinToString("")
-        if (typed.isNotBlank()) {
-          recorder.recordStep(
-            kind = RecordedStepKind.INPUT_TEXT,
-            label = "Type '${typed.take(20)}'",
-            summary = "Auto-type in ${pkg.orEmpty()}",
-            params = mapOf("text" to typed),
+        val meta = extractNodeSelectorMeta(event, pkg)
+        val detectedType =
+          FieldTypeMapper.classify(
+            hint = meta.hint,
+            contentDescription = meta.contentDescription,
+            inputType = meta.inputType,
+            viewId = meta.viewId,
+            className = meta.className,
+            isPasswordNode = meta.isPassword,
           )
+        val isSecret = meta.isPassword || detectedType.isSecret
+        val verified =
+          meta.hasNode &&
+            countSelectorMatches(
+              root = rootInActiveWindow,
+              viewId = meta.viewId,
+              hint = meta.hint,
+              className = meta.className,
+              editableIndex = meta.editableIndex,
+              targetText = "",
+              contentDesc = meta.contentDescription,
+            ) == 1
+
+        // Record the element & field TYPE — never store typed password or profile sample text
+        val label =
+          when {
+            isSecret -> "${if (detectedType != FieldType.UNKNOWN) detectedType.label else "Password"} field"
+            detectedType != FieldType.UNKNOWN -> "Type ${detectedType.label}"
+            meta.hint.isNotBlank() -> "Input '${meta.hint.take(20)}'"
+            meta.viewId.isNotBlank() -> "Input ${meta.viewId.substringAfterLast('/')}"
+            else -> "Input field${if (meta.editableIndex >= 0) " #${meta.editableIndex}" else ""}"
+          }
+        val params = mutableMapOf<String, String>()
+        if (!meta.bounds.isEmpty) {
+          params["x"] = meta.bounds.centerX().toString()
+          params["y"] = meta.bounds.centerY().toString()
         }
+        params["fieldType"] = detectedType.key
+        if (isSecret) {
+          params["isSecret"] = "true"
+        }
+
+        recorder.recordStep(
+          kind = RecordedStepKind.INPUT_TEXT,
+          label = label,
+          summary =
+            when {
+              isSecret -> "Secret field — value supplied by Profile"
+              detectedType != FieldType.UNKNOWN -> "Mapped to Profile: ${detectedType.label}"
+              else -> "Tap 'Assign' to map this field"
+            },
+          params = params,
+          fieldType = detectedType.key,
+          viewId = meta.viewId,
+          hint = meta.hint,
+          contentDescription = meta.contentDescription,
+          className = meta.className,
+          editableIndex = meta.editableIndex,
+          boundsHint = RecordedStep.encodeBounds(meta.bounds),
+          verified = verified,
+          isSecret = isSecret,
+          packageName = pkg,
+        )
       }
       AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
-        if (!pkg.isNullOrBlank() && !pkg.contains("systemui")) {
-          recorder.recordStep(
-            kind = RecordedStepKind.APP_SWITCH,
-            label = "Open ${pkg.substringAfterLast('.')}",
-            summary = "Package: $pkg",
-            params = mapOf("packageName" to pkg),
-          )
+        val currentTarget = recorder.targetPackage.value
+        if (currentTarget.isNullOrBlank() || pkg == currentTarget) {
+          // Only record initial app switch or switches between distinct apps
+          val lastSwitch = recorder.recordedSteps.value.lastOrNull { it.kind == RecordedStepKind.APP_SWITCH }
+          if (lastSwitch?.packageName != pkg) {
+            recorder.recordStep(
+              kind = RecordedStepKind.APP_SWITCH,
+              label = "Open ${pkg.substringAfterLast('.')}",
+              summary = "Package: $pkg",
+              params = mapOf("packageName" to pkg),
+              packageName = pkg,
+              verified = true,
+            )
+          }
         }
       }
     }
+  }
+
+  private data class NodeSelectorMeta(
+    val hasNode: Boolean,
+    val viewId: String,
+    val hint: String,
+    val contentDescription: String,
+    val className: String,
+    val text: String,
+    val inputType: Int,
+    val isPassword: Boolean,
+    val editableIndex: Int,
+    val bounds: Rect,
+  )
+
+  private fun extractNodeSelectorMeta(event: AccessibilityEvent, pkg: String): NodeSelectorMeta {
+    val source = event.source
+    val bounds = Rect()
+    source?.getBoundsInScreen(bounds)
+    val viewId = source?.viewIdResourceName.orEmpty().ifBlank { findNearestViewId(source) }
+    val hint =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        source?.hintText?.toString()?.trim().orEmpty()
+      } else {
+        ""
+      }
+    val contentDesc =
+      source?.contentDescription?.toString()?.trim().orEmpty().ifBlank {
+        event.contentDescription?.toString()?.trim().orEmpty()
+      }
+    val className = source?.className?.toString().orEmpty()
+    val rawText =
+      source?.text?.toString()?.trim().orEmpty().ifBlank {
+        event.text.joinToString(" ").trim()
+      }
+    val isPassword = source?.isPassword == true || event.isPassword
+    val inputType = source?.inputType ?: InputType.TYPE_NULL
+    val editableIndex =
+      if (source != null && source.isEditable) {
+        computeEditableIndex(rootInActiveWindow, source, className)
+      } else {
+        -1
+      }
+    return NodeSelectorMeta(
+      hasNode = source != null,
+      viewId = viewId,
+      hint = hint,
+      contentDescription = contentDesc,
+      className = className,
+      text = if (isPassword) "" else rawText,
+      inputType = inputType,
+      isPassword = isPassword,
+      editableIndex = editableIndex,
+      bounds = bounds,
+    )
+  }
+
+  private fun computeEditableIndex(
+    root: AccessibilityNodeInfo?,
+    target: AccessibilityNodeInfo,
+    className: String,
+  ): Int {
+    if (root == null) return -1
+    val targetBounds = Rect()
+    target.getBoundsInScreen(targetBounds)
+    val list = mutableListOf<AccessibilityNodeInfo>()
+    collectEditableNodes(root, className, list)
+    val idx =
+      list.indexOfFirst { candidate ->
+        val b = Rect()
+        candidate.getBoundsInScreen(b)
+        candidate == target || (!targetBounds.isEmpty && b == targetBounds)
+      }
+    return idx
+  }
+
+  private fun collectEditableNodes(
+    node: AccessibilityNodeInfo?,
+    className: String,
+    out: MutableList<AccessibilityNodeInfo>,
+  ) {
+    if (node == null) return
+    if (node.isEditable && (className.isBlank() || node.className?.toString() == className)) {
+      out += node
+    }
+    for (i in 0 until node.childCount) {
+      collectEditableNodes(node.getChild(i), className, out)
+    }
+  }
+
+  private fun collectByHint(
+    node: AccessibilityNodeInfo?,
+    hint: String,
+    out: MutableList<AccessibilityNodeInfo>,
+  ) {
+    if (node == null || hint.isBlank()) return
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      val nodeHint = node.hintText?.toString().orEmpty()
+      if (nodeHint.equals(hint, ignoreCase = true)) {
+        out += node
+      }
+    }
+    for (i in 0 until node.childCount) {
+      collectByHint(node.getChild(i), hint, out)
+    }
+  }
+
+  private fun collectByContentDescription(
+    node: AccessibilityNodeInfo?,
+    contentDesc: String,
+    out: MutableList<AccessibilityNodeInfo>,
+  ) {
+    if (node == null || contentDesc.isBlank()) return
+    val desc = node.contentDescription?.toString().orEmpty()
+    if (desc.equals(contentDesc, ignoreCase = true)) {
+      out += node
+    }
+    for (i in 0 until node.childCount) {
+      collectByContentDescription(node.getChild(i), contentDesc, out)
+    }
+  }
+
+  private fun findMatchingNodesForSelector(
+    root: AccessibilityNodeInfo?,
+    viewId: String,
+    hint: String,
+    className: String,
+    editableIndex: Int,
+    targetText: String,
+    contentDesc: String,
+  ): List<AccessibilityNodeInfo> {
+    if (root == null) return emptyList()
+    if (viewId.isNotBlank()) {
+      val byId = root.findAccessibilityNodeInfosByViewId(viewId.trim())
+      if (byId.isNotEmpty()) return byId
+    }
+    if (hint.isNotBlank()) {
+      val byHint = mutableListOf<AccessibilityNodeInfo>()
+      collectByHint(root, hint.trim(), byHint)
+      if (byHint.isNotEmpty()) return byHint
+    }
+    if (className.isNotBlank() && editableIndex >= 0) {
+      val byClass = mutableListOf<AccessibilityNodeInfo>()
+      collectEditableNodes(root, className, byClass)
+      if (editableIndex in byClass.indices) return listOf(byClass[editableIndex])
+    }
+    if (targetText.isNotBlank()) {
+      val byText = root.findAccessibilityNodeInfosByText(targetText.trim())
+      if (byText.isNotEmpty()) return byText
+    }
+    if (contentDesc.isNotBlank()) {
+      val byDesc = mutableListOf<AccessibilityNodeInfo>()
+      collectByContentDescription(root, contentDesc.trim(), byDesc)
+      if (byDesc.isNotEmpty()) return byDesc
+    }
+    return emptyList()
+  }
+
+  private fun countSelectorMatches(
+    root: AccessibilityNodeInfo?,
+    viewId: String,
+    hint: String,
+    className: String,
+    editableIndex: Int,
+    targetText: String,
+    contentDesc: String,
+  ): Int =
+    findMatchingNodesForSelector(
+      root = root,
+      viewId = viewId,
+      hint = hint,
+      className = className,
+      editableIndex = editableIndex,
+      targetText = targetText,
+      contentDesc = contentDesc,
+    ).size
+
+  fun showRecordingHud() {
+    hudOverlayManager?.showHud()
+  }
+
+  fun hideRecordingHud() {
+    hudOverlayManager?.dismissAll()
+  }
+
+  fun highlightTargetBounds(rect: Rect?) {
+    hudOverlayManager?.highlightBounds(rect)
+  }
+
+  fun screenContainsText(text: String): Boolean {
+    val needle = text.trim()
+    if (needle.isEmpty()) return false
+    val root = rootInActiveWindow ?: return false
+    if (root.findAccessibilityNodeInfosByText(needle).isNotEmpty()) return true
+    return findNodeByContentDescription(root, needle) != null
+  }
+
+  suspend fun replayStepWithWait(
+    step: RecordedStep,
+    resolvedText: String?,
+    onHighlightBounds: (Rect?) -> Unit,
+    isPausedCheck: () -> Boolean,
+  ): StepReplayResult {
+    val deadlineMs = System.currentTimeMillis() + step.timeoutMs.coerceIn(1_000L, 60_000L)
+    val targetText =
+      if (step.kind == RecordedStepKind.WAIT_FOR_ELEMENT || step.kind == RecordedStepKind.IF_EXISTS_CLICK) {
+        step.waitText.ifBlank { step.params["targetText"].orEmpty() }
+      } else {
+        step.params["targetText"].orEmpty()
+      }
+    val isSecret = step.isSecret || step.resolvedFieldType.isSecret
+
+    // Wait for element to appear up to step.timeoutMs
+    var matchedNode: AccessibilityNodeInfo? = null
+    while (System.currentTimeMillis() < deadlineMs) {
+      while (isPausedCheck()) {
+        delay(150L)
+      }
+      val root = rootInActiveWindow
+      if (root != null) {
+        val activePkg = root.packageName?.toString().orEmpty()
+        // Detect if the user closed the target app during replay
+        if (
+          step.packageName.isNotBlank() &&
+            activePkg.isNotBlank() &&
+            activePkg == packageName
+        ) {
+          onHighlightBounds(null)
+          return StepReplayResult(
+            succeeded = false,
+            message = "Target app closed or moved to background",
+          )
+        }
+        val candidates =
+          findMatchingNodesForSelector(
+            root = root,
+            viewId = step.viewId,
+            hint = step.hint,
+            className = step.className,
+            editableIndex = step.editableIndex,
+            targetText = targetText,
+            contentDesc = step.contentDescription,
+          )
+        if (candidates.isNotEmpty()) {
+          matchedNode =
+            if (step.kind == RecordedStepKind.INPUT_TEXT) {
+              candidates.firstOrNull { it.isEditable } ?: candidates.first()
+            } else {
+              candidates.first()
+            }
+          break
+        }
+      }
+      delay(250L)
+    }
+
+    if (matchedNode != null) {
+      val bounds = Rect()
+      matchedNode.getBoundsInScreen(bounds)
+      if (!bounds.isEmpty) {
+        onHighlightBounds(bounds)
+        delay(220L)
+      }
+
+      return when (step.kind) {
+        RecordedStepKind.WAIT_FOR_ELEMENT -> {
+          onHighlightBounds(null)
+          StepReplayResult(
+            succeeded = true,
+            message = "Element appeared: ${step.selectorSummary}",
+          )
+        }
+        RecordedStepKind.INPUT_TEXT -> {
+          val valueToType = resolvedText.orEmpty()
+          if (valueToType.isEmpty()) {
+            onHighlightBounds(null)
+            return StepReplayResult(
+              succeeded = false,
+              message = "No value found for '${step.columnMapping.ifBlank { step.resolvedFieldType.label }}'",
+            )
+          }
+          if (!matchedNode.isFocused) {
+            matchedNode.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+          }
+          val args =
+            Bundle().apply {
+              putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, valueToType)
+            }
+          val ok = matchedNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+          val logVal = FieldTypeMapper.maskValue(valueToType, isSecret)
+          onHighlightBounds(null)
+          StepReplayResult(
+            succeeded = ok,
+            message =
+              if (ok) "Set ${step.resolvedFieldType.label} = '$logVal'"
+              else "Node rejected text input",
+          )
+        }
+        RecordedStepKind.CLICK_TEXT, RecordedStepKind.TAP, RecordedStepKind.IF_EXISTS_CLICK -> {
+          val ok =
+            clickNodeOrClickableParent(matchedNode) ||
+              (!bounds.isEmpty && performTap(bounds.centerX().toFloat(), bounds.centerY().toFloat(), 60L))
+          onHighlightBounds(null)
+          StepReplayResult(
+            succeeded = if (step.kind == RecordedStepKind.IF_EXISTS_CLICK) true else ok,
+            message =
+              if (ok) "Clicked '${step.displayLabel}'"
+              else if (step.kind == RecordedStepKind.IF_EXISTS_CLICK) "Optional element found but unclickable — skipped"
+              else "Element could not be clicked",
+          )
+        }
+        RecordedStepKind.LONG_PRESS -> {
+          val dur = step.params["durationMs"]?.toLongOrNull() ?: 750L
+          val ok = longClickNodeOrFallback(matchedNode, dur)
+          onHighlightBounds(null)
+          StepReplayResult(
+            succeeded = ok,
+            message = if (ok) "Long pressed '${step.displayLabel}'" else "Long press failed",
+          )
+        }
+        RecordedStepKind.SWIPE -> {
+          val sx = step.params["startX"]?.toFloatOrNull() ?: 540f
+          val sy = step.params["startY"]?.toFloatOrNull() ?: 1400f
+          val ex = step.params["endX"]?.toFloatOrNull() ?: 540f
+          val ey = step.params["endY"]?.toFloatOrNull() ?: 600f
+          val dur = step.params["durationMs"]?.toLongOrNull() ?: 320L
+          val ok = performSwipe(sx, sy, ex, ey, dur)
+          onHighlightBounds(null)
+          StepReplayResult(
+            succeeded = ok,
+            usedFallbackCoords = true,
+            message = if (ok) "Swiped screen" else "Swipe cancelled",
+          )
+        }
+        RecordedStepKind.APP_SWITCH,
+        RecordedStepKind.FIXED_DELAY,
+        RecordedStepKind.PAUSE_FOR_USER,
+        RecordedStepKind.SYSTEM_ACTION,
+        RecordedStepKind.CLEAR_APP_DATA,
+        RecordedStepKind.AIRPLANE_MODE,
+        RecordedStepKind.WAIT_FOR_NETWORK,
+        RecordedStepKind.WAIT_FOR_OTP -> {
+          onHighlightBounds(null)
+          StepReplayResult(succeeded = true, message = "${step.kind.title} handled")
+        }
+      }
+    }
+
+    // Optional step: do not block or fail when absent
+    if (step.kind == RecordedStepKind.IF_EXISTS_CLICK) {
+      onHighlightBounds(null)
+      return StepReplayResult(
+        succeeded = true,
+        message = "Optional element absent — skipped",
+      )
+    }
+
+    // Last-resort coordinate fallback when selector didn't match before timeout
+    val fx = step.params["x"]?.toFloatOrNull()
+    val fy = step.params["y"]?.toFloatOrNull()
+    val fallbackRect = RecordedStep.decodeBounds(step.boundsHint)
+    val tapX = fx ?: fallbackRect?.centerX()?.toFloat()
+    val tapY = fy ?: fallbackRect?.centerY()?.toFloat()
+
+    if (step.kind == RecordedStepKind.SWIPE) {
+      val sx = step.params["startX"]?.toFloatOrNull() ?: 540f
+      val sy = step.params["startY"]?.toFloatOrNull() ?: 1400f
+      val ex = step.params["endX"]?.toFloatOrNull() ?: 540f
+      val ey = step.params["endY"]?.toFloatOrNull() ?: 600f
+      val dur = step.params["durationMs"]?.toLongOrNull() ?: 320L
+      val ok = performSwipe(sx, sy, ex, ey, dur)
+      onHighlightBounds(null)
+      return StepReplayResult(
+        succeeded = ok,
+        usedFallbackCoords = true,
+        message = if (ok) "Swiped via coordinates" else "Swipe cancelled",
+      )
+    }
+
+    if (tapX != null && tapY != null) {
+      if (fallbackRect != null) {
+        onHighlightBounds(fallbackRect)
+        delay(200L)
+      }
+      val ok =
+        when (step.kind) {
+          RecordedStepKind.LONG_PRESS ->
+            performTap(tapX, tapY, step.params["durationMs"]?.toLongOrNull() ?: 750L)
+          RecordedStepKind.TAP, RecordedStepKind.CLICK_TEXT ->
+            performTap(tapX, tapY, 60L)
+          RecordedStepKind.INPUT_TEXT -> {
+            val tapped = performTap(tapX, tapY, 60L)
+            if (tapped && !resolvedText.isNullOrEmpty()) {
+              delay(250L)
+              val typed = inputTextIntoFocusedNode(resolvedText)
+              typed
+            } else {
+              false
+            }
+          }
+          else -> false
+        }
+      onHighlightBounds(null)
+      return StepReplayResult(
+        succeeded = ok,
+        usedFallbackCoords = true,
+        message =
+          if (ok) "Used fallback coords (${tapX.toInt()}, ${tapY.toInt()})"
+          else "Selector not found within ${step.timeoutMs / 1000}s and fallback failed",
+      )
+    }
+
+    onHighlightBounds(null)
+    return StepReplayResult(
+      succeeded = false,
+      message = "Element not found within ${step.timeoutMs / 1000}s",
+    )
   }
 
   private fun handleScreenCaptureEvent(
@@ -232,8 +854,15 @@ class PulseAccessibilityService : AccessibilityService() {
     // No-op
   }
 
+  override fun onUnbind(intent: Intent?): Boolean {
+    hudOverlayManager?.dismissAll()
+    return super.onUnbind(intent)
+  }
+
   override fun onDestroy() {
     super.onDestroy()
+    hudOverlayManager?.dismissAll()
+    hudOverlayManager = null
     if (instance === this) {
       instance = null
     }
@@ -936,6 +1565,112 @@ class PulseAccessibilityService : AccessibilityService() {
     return null
   }
 
+  suspend fun clearAppDataViaAccessibility(targetPackage: String): Pair<Boolean, String> {
+    if (!ShizukuBridge.isValidPackageName(targetPackage)) {
+      return false to "Invalid package name '$targetPackage'"
+    }
+    val intent =
+      Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+        data = Uri.fromParts("package", targetPackage, null)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+      }
+    val launched = runCatching { startActivity(intent) }.isSuccess
+    if (!launched) return false to "Could not open App Info for $targetPackage"
+
+    val storageLabels =
+      listOf("Storage & cache", "Storage usage", "Storage", "Almacenamiento", "Stockage", "Speicher")
+    val clearLabels =
+      listOf(
+        "Clear storage",
+        "Clear data",
+        "Clear all data",
+        "Manage storage",
+        "Manage space",
+        "Borrar almacenamiento",
+        "Borrar datos",
+        "Effacer le stockage",
+        "Daten löschen",
+      )
+    val confirmLabels =
+      listOf("OK", "Delete", "Clear", "Confirm", "Yes", "Aceptar", "Eliminar", "Supprimer", "Löschen")
+
+    delay(900L)
+    val openedStorage = waitAndClickAnyLabel(storageLabels, timeoutMs = 4_000L)
+    if (!openedStorage) {
+      return false to "Could not find Storage section in App Info for $targetPackage"
+    }
+    delay(700L)
+    val clickedClear = waitAndClickAnyLabel(clearLabels, timeoutMs = 4_000L)
+    if (!clickedClear) {
+      return false to "Could not find Clear storage/data button for $targetPackage"
+    }
+    delay(550L)
+    waitAndClickAnyLabel(confirmLabels, timeoutMs = 3_000L)
+    delay(700L)
+
+    // Verify cleared state by checking for 0 B or disabled/absent Clear button
+    val root = rootInActiveWindow
+    val verifiedZero =
+      root != null &&
+        (root.findAccessibilityNodeInfosByText("0 B").isNotEmpty() ||
+          root.findAccessibilityNodeInfosByText("0.00 B").isNotEmpty() ||
+          root.findAccessibilityNodeInfosByText("0 KB").isNotEmpty())
+    val clearStillEnabled =
+      root != null &&
+        clearLabels.any { lbl ->
+          root.findAccessibilityNodeInfosByText(lbl).any { it.isEnabled && it.isClickable }
+        }
+    performGlobalAction(GLOBAL_ACTION_BACK)
+    return if (verifiedZero || !clearStillEnabled) {
+      true to "Cleared app data for $targetPackage via Settings"
+    } else {
+      false to "Clear data confirmation sent, but could not verify storage reset to 0 B"
+    }
+  }
+
+  suspend fun toggleAirplaneModeViaQuickSettings(@Suppress("UNUSED_PARAMETER") enabled: Boolean): Pair<Boolean, String> {
+    val opened = performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+    if (!opened) return false to "Could not open Quick Settings panel"
+    delay(650L)
+    val tileLabels =
+      listOf("Airplane mode", "Aeroplane mode", "Flight mode", "Modo avión", "Mode avion", "Flugmodus")
+    val clicked = waitAndClickAnyLabel(tileLabels, timeoutMs = 3_500L)
+    delay(300L)
+    performGlobalAction(GLOBAL_ACTION_BACK)
+    return if (clicked) {
+      true to "Toggled Airplane mode tile"
+    } else {
+      false to "Airplane mode tile not found in Quick Settings"
+    }
+  }
+
+  private suspend fun waitAndClickAnyLabel(labels: List<String>, timeoutMs: Long): Boolean {
+    val deadline = System.currentTimeMillis() + timeoutMs
+    while (System.currentTimeMillis() < deadline) {
+      val root = rootInActiveWindow
+      if (root != null) {
+        for (lbl in labels) {
+          val matches = root.findAccessibilityNodeInfosByText(lbl)
+          for (node in matches) {
+            val nodeText = node.text?.toString().orEmpty()
+            val nodeDesc = node.contentDescription?.toString().orEmpty()
+            if (nodeText.contains(lbl, ignoreCase = true) || nodeDesc.contains(lbl, ignoreCase = true)) {
+              if (clickNodeOrClickableParent(node) || node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                return true
+              }
+            }
+          }
+          val byDesc = findNodeByContentDescription(root, lbl)
+          if (byDesc != null && (clickNodeOrClickableParent(byDesc) || byDesc.performAction(AccessibilityNodeInfo.ACTION_CLICK))) {
+            return true
+          }
+        }
+      }
+      delay(250L)
+    }
+    return false
+  }
+
   private fun findNodesContainingPoint(
     node: AccessibilityNodeInfo?,
     x: Int,
@@ -1035,6 +1770,20 @@ class PulseAccessibilityService : AccessibilityService() {
 
     fun consumeCapturedTarget() {
       _capturedTarget.value = null
+    }
+
+    fun launchAppAndRecord(
+      context: Context,
+      targetPackage: String,
+      recorder: ActionRecorderEngine,
+    ): Boolean {
+      val service = instance ?: return false
+      val launchIntent = context.packageManager.getLaunchIntentForPackage(targetPackage) ?: return false
+      recorder.startRecording(clearPrevious = false, targetPackage = targetPackage)
+      service.showRecordingHud()
+      launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      runCatching { context.startActivity(launchIntent) }
+      return true
     }
 
     fun isEnabledInSettings(context: Context): Boolean {

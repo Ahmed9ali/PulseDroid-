@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class PulseAutomationService : Service(), SensorEventListener {
@@ -395,6 +396,16 @@ class BootReceiver : BroadcastReceiver() {
     ) {
       PulseAutomationService.schedulePeriodicBackupWorker(context)
       runCatching { PulseAutomationService.start(context) }
+      val app = context.applicationContext as? PulseApplication ?: return
+      val pending = goAsync()
+      CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        try {
+          val state = app.workspaceToolsRepository.stateFlow.first()
+          ScheduleAlarmScheduler.rescheduleAll(app, state.schedules)
+        } finally {
+          pending.finish()
+        }
+      }
     }
   }
 }

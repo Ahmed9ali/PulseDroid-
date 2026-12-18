@@ -9,6 +9,8 @@ import com.example.data.preferences.AccountRoleType
 import com.example.data.preferences.ActionBlockItem
 import com.example.data.preferences.DashboardTool
 import com.example.data.preferences.DataGroupItem
+import com.example.data.preferences.DataTableItem
+import com.example.data.preferences.DataTableRow
 import com.example.data.preferences.DefaultDataProfile
 import com.example.data.preferences.GlobalVarType
 import com.example.data.preferences.GroupDataWorkspace
@@ -29,10 +31,26 @@ import com.example.domain.model.MacroAction
 import com.example.domain.model.MacroCategory
 import com.example.domain.model.MacroTrigger
 import com.example.domain.model.TriggerType
+import com.example.engine.ClearDataBackend
+import com.example.engine.CsvTableParser
+import com.example.engine.FieldType
+import com.example.engine.GlobalRunLock
 import com.example.engine.PulseAccessibilityService
 import com.example.engine.PulseAutomationService
+import com.example.engine.PulseOtpNotificationListenerService
+import com.example.engine.PulseScriptParseResult
+import com.example.engine.RecordedStep
+import com.example.engine.RecorderPulseScriptCodec
+import com.example.engine.RepeatFailPolicy
+import com.example.engine.RepeatRunConfig
+import com.example.engine.RepeatRunMode
 import com.example.engine.RunningMacroBanner
+import com.example.engine.ScheduleAlarmScheduler
+import com.example.engine.ScheduledRunItem
 import com.example.engine.ScriptExecutionResult
+import com.example.engine.ShizukuBridge
+import com.example.engine.ShizukuStatus
+import com.example.engine.StepOnFail
 import com.example.engine.SystemDiagnostics
 import java.util.UUID
 import kotlinx.coroutines.delay
@@ -167,16 +185,36 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   val isServiceRunning: StateFlow<Boolean> = PulseAutomationService.isRunning
   val isAccessibilityConnected: StateFlow<Boolean> = PulseAccessibilityService.isConnected
 
+  val recorderPhase = app.actionRecorder.phase
   val isRecordingActions: StateFlow<Boolean> = app.actionRecorder.isRecording
+  val isRecorderPaused: StateFlow<Boolean> = app.actionRecorder.isPaused
   val recordedSteps = app.actionRecorder.recordedSteps
   val isReplayingRecording: StateFlow<Boolean> = app.actionRecorder.isReplaying
   val playbackCursor = app.actionRecorder.playbackCursor
+  val replayFailure = app.actionRecorder.replayFailure
+  val selectedRecorderProfileId = app.actionRecorder.selectedProfileId
+  val pendingSavePrompt = app.actionRecorder.pendingSavePrompt
+  val rowResults = app.actionRecorder.rowResults
+  val lastRepeatConfig = app.actionRecorder.lastRepeatConfig
 
   private val _recorderSandboxText = MutableStateFlow("")
   val recorderSandboxText: StateFlow<String> = _recorderSandboxText.asStateFlow()
 
   private val _diagnostics = MutableStateFlow(app.actionExecutor.readDiagnostics())
   val diagnostics: StateFlow<SystemDiagnostics> = _diagnostics.asStateFlow()
+
+  val globalRunLocked: StateFlow<Boolean> = GlobalRunLock.isLocked
+  val activeRunLabel: StateFlow<String?> = GlobalRunLock.activeLabel
+
+  private val _shizukuStatus = MutableStateFlow(ShizukuBridge.getStatus(app))
+  val shizukuStatus: StateFlow<ShizukuStatus> = _shizukuStatus.asStateFlow()
+
+  private val _clearDataBackend = MutableStateFlow(ShizukuBridge.activeClearBackend(app))
+  val clearDataBackend: StateFlow<ClearDataBackend> = _clearDataBackend.asStateFlow()
+
+  private val _otpListenerEnabled =
+    MutableStateFlow(PulseOtpNotificationListenerService.isEnabledInSettings(app))
+  val otpListenerEnabled: StateFlow<Boolean> = _otpListenerEnabled.asStateFlow()
 
   private val _scriptConsole = MutableStateFlow(ScriptConsoleState())
   val scriptConsole: StateFlow<ScriptConsoleState> = _scriptConsole.asStateFlow()
@@ -218,6 +256,23 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
 
   fun refreshDiagnostics() {
     _diagnostics.value = app.actionExecutor.readDiagnostics()
+    _shizukuStatus.value = ShizukuBridge.getStatus(app)
+    _clearDataBackend.value = ShizukuBridge.activeClearBackend(app)
+    _otpListenerEnabled.value = PulseOtpNotificationListenerService.isEnabledInSettings(app)
+  }
+
+  fun requestShizukuPermission() {
+    ShizukuBridge.requestPermission {
+      refreshDiagnostics()
+      _snackbarMessage.value =
+        if (ShizukuBridge.isReady()) "Shizuku permission granted"
+        else "Shizuku permission denied or service unavailable"
+    }
+  }
+
+  fun stopActiveGlobalRun() {
+    GlobalRunLock.requestStopActiveRun()
+    stopRecordingReplay()
   }
 
   fun selectCategory(category: MacroCategory) {
@@ -348,7 +403,26 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
     _snackbarMessage.value = "Action recording started — interact anywhere"
   }
 
+  fun startRecordingInApp(packageName: String) {
+    val launched =
+      PulseAccessibilityService.launchAppAndRecord(
+        context = app,
+        targetPackage = packageName,
+        recorder = app.actionRecorder,
+      )
+    if (!launched) {
+      _snackbarMessage.value = "Enable PulseDroid Accessibility Service to record another app"
+    } else {
+      _snackbarMessage.value = "Recording in app — floating HUD active"
+    }
+  }
+
+  fun toggleRecorderPause() {
+    app.actionRecorder.togglePause()
+  }
+
   fun stopActionRecording() {
+    PulseAccessibilityService.instance?.hideRecordingHud()
     app.actionRecorder.stopRecording()
     _snackbarMessage.value = "Recorded ${recordedSteps.value.size} action step(s)"
   }
@@ -359,6 +433,32 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
 
   fun removeRecordedStep(id: String) {
     app.actionRecorder.removeStep(id)
+  }
+
+  fun assignRecordedStepFieldType(
+    stepId: String,
+    fieldType: com.example.engine.FieldType,
+    customName: String,
+    fixedValue: String,
+  ) {
+    app.actionRecorder.assignFieldType(stepId, fieldType, customName, fixedValue)
+  }
+
+  fun updateRecordedStepTimeout(stepId: String, timeoutMs: Long) {
+    app.actionRecorder.updateStepTimeout(stepId, timeoutMs)
+  }
+
+  fun selectRecorderProfile(profileId: String?) {
+    app.actionRecorder.setSelectedProfileId(profileId)
+  }
+
+  fun consumeRecorderSavePrompt() {
+    app.actionRecorder.consumePendingSavePrompt()
+  }
+
+  fun clearReplayFailure() {
+    app.actionRecorder.clearReplayFailure()
+    PulseAccessibilityService.instance?.hideRecordingHud()
   }
 
   fun updateRecorderSandboxText(text: String) {
@@ -389,23 +489,337 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
 
   fun replayRecordedActions() {
     if (!requireActiveTrialOrPremium()) return
+    val profiles = workspaceTools.value.defaultDataProfiles
+    val selectedId = app.actionRecorder.selectedProfileId.value
+    val activeProfile =
+      profiles.firstOrNull { it.id == selectedId } ?: profiles.firstOrNull()
+    val service = PulseAccessibilityService.instance
+    val targetPkg =
+      app.actionRecorder.targetPackage.value
+        ?: recordedSteps.value.firstOrNull { it.packageName.isNotBlank() }?.packageName
+
+    if (service != null && !targetPkg.isNullOrBlank()) {
+      val launchIntent = app.packageManager.getLaunchIntentForPackage(targetPkg)
+      if (launchIntent != null) {
+        launchIntent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { app.startActivity(launchIntent) }
+      }
+      service.showRecordingHud()
+    }
+
     app.actionRecorder.replaySteps(
       executor = app.actionExecutor,
+      profile = activeProfile,
       onLogResult = { log -> repository.logExecution(log) },
       onInteractiveTextEcho = { text -> _recorderSandboxText.value = text },
       onComplete = { msg -> _snackbarMessage.value = msg },
+      nodeReplayExecutor =
+        if (service != null) {
+          { step, resolvedText, onHighlightBounds, isPausedCheck ->
+            service.replayStepWithWait(step, resolvedText, onHighlightBounds, isPausedCheck)
+          }
+        } else {
+          null
+        },
+      onHighlightBounds = { rect -> service?.highlightTargetBounds(rect) },
+      context = app,
     )
   }
 
   fun stopRecordingReplay() {
+    PulseAccessibilityService.instance?.hideRecordingHud()
     app.actionRecorder.stopReplay()
   }
 
   fun saveRecordingAsMacro(name: String, onSaved: (Long) -> Unit = {}) {
     val macro = app.actionRecorder.buildMacroFromRecording(name)
+    app.actionRecorder.finishSaving()
+    PulseAccessibilityService.instance?.hideRecordingHud()
     saveMacro(macro) { id ->
       _snackbarMessage.value = "Saved macro '${macro.name}'"
       onSaved(id)
+    }
+  }
+
+  // Phase 2: Step Editor & Repeat Runner ViewModel APIs
+
+  fun reorderRecordedStep(fromIndex: Int, toIndex: Int) {
+    app.actionRecorder.reorderStep(fromIndex, toIndex)
+  }
+
+  fun duplicateRecordedStep(stepId: String) {
+    app.actionRecorder.duplicateStep(stepId)
+  }
+
+  fun insertRecordedStepAt(index: Int, step: RecordedStep) {
+    app.actionRecorder.insertStepAt(index, step)
+  }
+
+  fun toggleRecordedStepEnabled(stepId: String) {
+    app.actionRecorder.toggleStepEnabled(stepId)
+  }
+
+  fun replaceAllRecordedSteps(steps: List<RecordedStep>) {
+    app.actionRecorder.replaceAllSteps(steps)
+  }
+
+  fun updateRecordedStepConfig(
+    stepId: String,
+    fieldType: FieldType,
+    customFieldName: String,
+    fixedValue: String,
+    columnMapping: String,
+    viewId: String,
+    hint: String,
+    waitText: String,
+    fixedDelayMs: Long,
+    pauseMessage: String,
+    systemActionType: String,
+    timeoutMs: Long,
+    onFail: StepOnFail,
+    onFailRetryCount: Int,
+    onFailJumpStepIndex: Int,
+    enabled: Boolean,
+    clearAppDataPackage: String = "",
+    airplaneModeEnabled: Boolean = true,
+    otpPackageFilter: String = "",
+    otpRegex: String = "",
+    pauseTimeoutMs: Long = 0L,
+    pauseOnTimeout: String = "STOP",
+  ) {
+    app.actionRecorder.updateStepConfig(
+      stepId = stepId,
+      fieldType = fieldType,
+      customFieldName = customFieldName,
+      fixedValue = fixedValue,
+      columnMapping = columnMapping,
+      viewId = viewId,
+      hint = hint,
+      waitText = waitText,
+      fixedDelayMs = fixedDelayMs,
+      pauseMessage = pauseMessage,
+      systemActionType = systemActionType,
+      timeoutMs = timeoutMs,
+      onFail = onFail,
+      onFailRetryCount = onFailRetryCount,
+      onFailJumpStepIndex = onFailJumpStepIndex,
+      enabled = enabled,
+      clearAppDataPackage = clearAppDataPackage,
+      airplaneModeEnabled = airplaneModeEnabled,
+      otpPackageFilter = otpPackageFilter,
+      otpRegex = otpRegex,
+      pauseTimeoutMs = pauseTimeoutMs,
+      pauseOnTimeout = pauseOnTimeout,
+    )
+  }
+
+  fun requestLiveRepickForStep(stepId: String) {
+    val service = PulseAccessibilityService.instance
+    if (service == null) {
+      _snackbarMessage.value = "Enable Accessibility Service to re-pick live on screen"
+      return
+    }
+    val targetPkg =
+      recordedSteps.value.firstOrNull { it.id == stepId }?.packageName?.takeIf { it.isNotBlank() }
+        ?: app.actionRecorder.targetPackage.value
+    app.actionRecorder.beginRepickStep(stepId)
+    service.showRecordingHud()
+    if (!targetPkg.isNullOrBlank()) {
+      val launch = app.packageManager.getLaunchIntentForPackage(targetPkg)
+      if (launch != null) {
+        launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { app.startActivity(launch) }
+      }
+    }
+    _snackbarMessage.value = "Tap the target control in the app to update its selector"
+  }
+
+  fun startRepeatRun(config: RepeatRunConfig) {
+    if (!requireActiveTrialOrPremium()) return
+    val profiles = workspaceTools.value.defaultDataProfiles
+    val tables = workspaceTools.value.dataTables
+    val profile = profiles.firstOrNull { it.id == config.profileId } ?: profiles.firstOrNull()
+    val table = tables.firstOrNull { it.id == config.tableId }
+    val service = PulseAccessibilityService.instance
+    val targetPkg =
+      app.actionRecorder.targetPackage.value
+        ?: recordedSteps.value.firstOrNull { it.packageName.isNotBlank() }?.packageName
+
+    if (service != null && !targetPkg.isNullOrBlank()) {
+      val launchIntent = app.packageManager.getLaunchIntentForPackage(targetPkg)
+      if (launchIntent != null) {
+        launchIntent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { app.startActivity(launchIntent) }
+      }
+      service.showRecordingHud()
+    }
+
+    app.actionRecorder.runRepeatSession(
+      config = config,
+      executor = app.actionExecutor,
+      profile = profile,
+      table = table,
+      generatedProfileFactory = { idx -> toolsRepo.buildGeneratedProfile("Generated #$idx") },
+      screenContainsTextCheck = { needle -> service?.screenContainsText(needle) == true },
+      onLogResult = { log -> repository.logExecution(log) },
+      onInteractiveTextEcho = { text -> _recorderSandboxText.value = text },
+      onComplete = { msg -> _snackbarMessage.value = msg },
+      nodeReplayExecutor =
+        if (service != null) {
+          { step, resolvedText, onHighlightBounds, isPausedCheck ->
+            service.replayStepWithWait(step, resolvedText, onHighlightBounds, isPausedCheck)
+          }
+        } else {
+          null
+        },
+      onHighlightBounds = { rect -> service?.highlightTargetBounds(rect) },
+      context = app,
+    )
+  }
+
+  fun rerunFailedRowsOnly() {
+    val lastCfg = app.actionRecorder.lastRepeatConfig.value ?: return
+    val failedIndices =
+      app.actionRecorder.rowResults.value.filter { !it.succeeded }.map { it.rowIndex }.distinct()
+    if (failedIndices.isEmpty()) {
+      _snackbarMessage.value = "No failed rows to re-run"
+      return
+    }
+    startRepeatRun(lastCfg.copy(specificRowIndices = failedIndices))
+  }
+
+  fun runSingleRecordedStep(stepIndex: Int) {
+    if (!requireActiveTrialOrPremium()) return
+    val profiles = workspaceTools.value.defaultDataProfiles
+    val selectedId = app.actionRecorder.selectedProfileId.value
+    val activeProfile = profiles.firstOrNull { it.id == selectedId } ?: profiles.firstOrNull()
+    val table = workspaceTools.value.dataTables.firstOrNull { it.id == lastRepeatConfig.value?.tableId }
+    val service = PulseAccessibilityService.instance
+    val targetPkg =
+      recordedSteps.value.getOrNull(stepIndex)?.packageName?.takeIf { it.isNotBlank() }
+        ?: app.actionRecorder.targetPackage.value
+    if (service != null && !targetPkg.isNullOrBlank()) {
+      val launch = app.packageManager.getLaunchIntentForPackage(targetPkg)
+      if (launch != null) {
+        launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { app.startActivity(launch) }
+      }
+      service.showRecordingHud()
+    }
+    app.actionRecorder.runSingleStep(
+      stepIndex = stepIndex,
+      executor = app.actionExecutor,
+      profile = activeProfile,
+      table = table,
+      onLogResult = { log -> repository.logExecution(log) },
+      onInteractiveTextEcho = { text -> _recorderSandboxText.value = text },
+      onComplete = { msg -> _snackbarMessage.value = msg },
+      nodeReplayExecutor =
+        if (service != null) {
+          { step, resolvedText, onHighlightBounds, isPausedCheck ->
+            service.replayStepWithWait(step, resolvedText, onHighlightBounds, isPausedCheck)
+          }
+        } else null,
+      onHighlightBounds = { rect -> service?.highlightTargetBounds(rect) },
+      context = app,
+    )
+  }
+
+  fun runRecordedFromStep(startIndex: Int) {
+    if (!requireActiveTrialOrPremium()) return
+    val profiles = workspaceTools.value.defaultDataProfiles
+    val selectedId = app.actionRecorder.selectedProfileId.value
+    val activeProfile = profiles.firstOrNull { it.id == selectedId } ?: profiles.firstOrNull()
+    val table = workspaceTools.value.dataTables.firstOrNull { it.id == lastRepeatConfig.value?.tableId }
+    val service = PulseAccessibilityService.instance
+    val targetPkg =
+      recordedSteps.value.getOrNull(startIndex)?.packageName?.takeIf { it.isNotBlank() }
+        ?: app.actionRecorder.targetPackage.value
+    if (service != null && !targetPkg.isNullOrBlank()) {
+      val launch = app.packageManager.getLaunchIntentForPackage(targetPkg)
+      if (launch != null) {
+        launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { app.startActivity(launch) }
+      }
+      service.showRecordingHud()
+    }
+    app.actionRecorder.runFromStep(
+      startIndex = startIndex,
+      executor = app.actionExecutor,
+      profile = activeProfile,
+      table = table,
+      onLogResult = { log -> repository.logExecution(log) },
+      onInteractiveTextEcho = { text -> _recorderSandboxText.value = text },
+      onComplete = { msg -> _snackbarMessage.value = msg },
+      nodeReplayExecutor =
+        if (service != null) {
+          { step, resolvedText, onHighlightBounds, isPausedCheck ->
+            service.replayStepWithWait(step, resolvedText, onHighlightBounds, isPausedCheck)
+          }
+        } else null,
+      onHighlightBounds = { rect -> service?.highlightTargetBounds(rect) },
+      context = app,
+    )
+  }
+
+  // Phase 2: Data Table CRUD
+
+  fun createDataTable(name: String, columns: List<String>, onCreated: (DataTableItem) -> Unit) {
+    viewModelScope.launch {
+      val created = toolsRepo.createDataTable(name, columns)
+      _snackbarMessage.value = "Created table '${created.name}'"
+      onCreated(created)
+    }
+  }
+
+  fun importDataTableFromCsv(name: String, rawText: String, onCreated: (DataTableItem) -> Unit) {
+    viewModelScope.launch {
+      val parsed = CsvTableParser.parseToTable(name, rawText, hasHeader = true)
+      if (parsed == null) {
+        _snackbarMessage.value = "No valid rows found in CSV/TSV"
+        return@launch
+      }
+      val saved = toolsRepo.importDataTable(parsed)
+      _snackbarMessage.value = "Imported table '${saved.name}' (${saved.rows.size} rows)"
+      onCreated(saved)
+    }
+  }
+
+  fun renameDataTable(tableId: String, newName: String) {
+    viewModelScope.launch { toolsRepo.renameDataTable(tableId, newName) }
+  }
+
+  fun deleteDataTable(tableId: String) {
+    viewModelScope.launch {
+      toolsRepo.deleteDataTable(tableId)
+      _snackbarMessage.value = "Deleted data table"
+    }
+  }
+
+  fun addDataTableColumn(tableId: String, columnName: String) {
+    viewModelScope.launch { toolsRepo.addDataTableColumn(tableId, columnName) }
+  }
+
+  fun removeDataTableColumn(tableId: String, columnName: String) {
+    viewModelScope.launch { toolsRepo.removeDataTableColumn(tableId, columnName) }
+  }
+
+  fun upsertDataTableRow(tableId: String, rowId: String?, cells: Map<String, String>) {
+    viewModelScope.launch { toolsRepo.upsertDataTableRow(tableId, rowId, cells) }
+  }
+
+  fun deleteDataTableRow(tableId: String, rowId: String) {
+    viewModelScope.launch { toolsRepo.deleteDataTableRow(tableId, rowId) }
+  }
+
+  fun appendDataTableRows(tableId: String, rows: List<DataTableRow>, replaceExisting: Boolean) {
+    viewModelScope.launch { toolsRepo.appendDataTableRows(tableId, rows, replaceExisting) }
+  }
+
+  fun appendGeneratedTableRows(tableId: String, count: Int) {
+    viewModelScope.launch {
+      toolsRepo.appendGeneratedTableRows(tableId, count)
+      _snackbarMessage.value = "Generated $count row(s)"
     }
   }
 
@@ -1224,6 +1638,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
       MyDataBackupPayload(
         defaultDataProfiles = state.defaultDataProfiles,
         groupDataWorkspaces = state.groupDataWorkspaces,
+        dataTables = state.dataTables,
       )
     return backupJson.encodeToString(payload)
   }
@@ -1241,6 +1656,86 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
         .onFailure {
           _snackbarMessage.value = "Invalid My Data JSON format"
         }
+    }
+  }
+
+  // Phase 3: Schedule CRUD & Alarm Sync
+
+  fun saveSchedule(item: ScheduledRunItem) {
+    viewModelScope.launch {
+      val next =
+        if (item.isEnabled) ScheduleAlarmScheduler.schedule(app, item)
+        else {
+          ScheduleAlarmScheduler.cancel(app, item.id)
+          null
+        }
+      toolsRepo.upsertSchedule(item.copy(nextTriggerAtMs = next))
+      _snackbarMessage.value =
+        when {
+          !item.isEnabled -> "Saved '${item.name}' (disabled)"
+          next != null -> "Scheduled '${item.name}'"
+          else -> "Saved '${item.name}'"
+        }
+    }
+  }
+
+  fun toggleSchedule(scheduleId: String, enabled: Boolean) {
+    viewModelScope.launch {
+      val item = workspaceTools.value.schedules.firstOrNull { it.id == scheduleId } ?: return@launch
+      val next =
+        if (enabled) ScheduleAlarmScheduler.schedule(app, item.copy(isEnabled = true))
+        else {
+          ScheduleAlarmScheduler.cancel(app, scheduleId)
+          null
+        }
+      toolsRepo.toggleSchedule(scheduleId, enabled, next)
+    }
+  }
+
+  fun deleteSchedule(scheduleId: String) {
+    viewModelScope.launch {
+      ScheduleAlarmScheduler.cancel(app, scheduleId)
+      toolsRepo.deleteSchedule(scheduleId)
+      _snackbarMessage.value = "Deleted schedule"
+    }
+  }
+
+  fun runScheduleNow(item: ScheduledRunItem) {
+    if (!requireActiveTrialOrPremium()) return
+    when (val parsed = RecorderPulseScriptCodec.parseFromPulseScript(item.scriptPulseText)) {
+      is PulseScriptParseResult.Failure -> {
+        _snackbarMessage.value = "Schedule script error: ${parsed.errors.firstOrNull()?.message.orEmpty()}"
+        return
+      }
+      is PulseScriptParseResult.Success -> {
+        if (parsed.steps.isEmpty()) {
+          _snackbarMessage.value = "Schedule has no steps to run"
+          return
+        }
+        app.actionRecorder.replaceAllSteps(parsed.steps)
+        val parsedMode =
+          RepeatRunMode.entries.firstOrNull { it.name.equals(item.runMode, ignoreCase = true) }
+            ?: if (item.tableId != null) RepeatRunMode.TABLE_ROWS else RepeatRunMode.ONCE_PROFILE
+        val parsedFailPolicy =
+          RepeatFailPolicy.entries.firstOrNull {
+            it.name.equals(item.failPolicy, ignoreCase = true)
+          } ?: RepeatFailPolicy.SKIP
+        val cfg =
+          RepeatRunConfig(
+            mode = parsedMode,
+            profileId = item.profileId,
+            tableId = item.tableId,
+            startRow = item.startRow,
+            endRow = item.endRow,
+            generatedCount = item.generatedCount,
+            untilText = item.untilText,
+            failPolicy = parsedFailPolicy,
+            retryCount = item.retryCount,
+            clearAppDataBeforeRow = item.clearAppDataBeforeRow,
+            clearAppDataPackage = item.clearAppDataPackage,
+          )
+        startRepeatRun(cfg)
+      }
     }
   }
 

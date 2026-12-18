@@ -921,11 +921,14 @@ class SystemActionExecutor(private val context: Context) {
         } else if (text.isBlank()) {
           ActionOutcome(executed = false, message = "Auto-type text is empty")
         } else {
+          val isSecret = action.params["isSecret"]?.toBooleanStrictOrNull() ?: false
           val ok = withContext(Dispatchers.Main) { service.inputTextIntoFocusedNode(text) }
           ActionOutcome(
             executed = ok,
             partialWarning = !ok,
-            message = if (ok) "Typed '${text.take(24)}'" else "No focused editable field found",
+            message =
+              if (ok) "Typed '${if (isSecret) "••••••••" else text.take(24)}'"
+              else "No focused editable field found",
           )
         }
       }
@@ -1244,6 +1247,118 @@ class SystemActionExecutor(private val context: Context) {
         }
         .getOrElse { false to "HTTP failed: ${it.message}" }
     }
+
+  fun isNetworkConnected(): Boolean {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    val active = cm.activeNetwork ?: return false
+    val caps = cm.getNetworkCapabilities(active) ?: return false
+    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+      (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+  }
+
+  suspend fun waitForNetwork(timeoutMs: Long): ActionOutcome {
+    val safeTimeout = timeoutMs.coerceIn(1_000L, 120_000L)
+    val deadline = System.currentTimeMillis() + safeTimeout
+    while (System.currentTimeMillis() < deadline) {
+      if (isNetworkConnected()) {
+        return ActionOutcome(executed = true, message = "Network connected")
+      }
+      delay(350L)
+    }
+    return ActionOutcome(
+      executed = false,
+      partialWarning = true,
+      message = "No network connection within ${safeTimeout / 1000}s",
+    )
+  }
+
+  fun isAirplaneModeOn(): Boolean =
+    runCatching {
+        Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) != 0
+      }
+      .getOrDefault(false)
+
+  suspend fun clearAppDataWithFallback(packageName: String): ActionOutcome {
+    val pkg = packageName.trim()
+    if (!ShizukuBridge.isValidPackageName(pkg)) {
+      return ActionOutcome(
+        executed = false,
+        message = "Invalid package name '$pkg' for Clear App Data",
+      )
+    }
+    // 1) Try Shizuku backend first
+    if (ShizukuBridge.getStatus(context) == ShizukuStatus.READY) {
+      val res = ShizukuBridge.clearAppData(pkg)
+      if (res.succeeded && !res.output.contains("Failed", ignoreCase = true)) {
+        return ActionOutcome(
+          executed = true,
+          message = "Cleared app data for $pkg (Shizuku)",
+        )
+      }
+    }
+    // 2) Fallback to Accessibility UI automation
+    val a11y = PulseAccessibilityService.instance
+    if (a11y != null) {
+      val ok = a11y.clearAppDataViaAccessibility(pkg)
+      return if (ok.first) {
+        ActionOutcome(executed = true, message = "Cleared app data for $pkg (Accessibility)")
+      } else {
+        ActionOutcome(executed = false, partialWarning = true, message = ok.second)
+      }
+    }
+    // 3) Neither backend available
+    return ActionOutcome(
+      executed = false,
+      partialWarning = true,
+      message = "Cannot clear app data: Shizuku not authorized and Accessibility Service is disabled",
+    )
+  }
+
+  suspend fun setAirplaneModeWithFallback(enabled: Boolean): ActionOutcome {
+    val desiredLabel = if (enabled) "ON" else "OFF"
+    if (isAirplaneModeOn() == enabled) {
+      return ActionOutcome(executed = true, message = "Airplane mode already $desiredLabel")
+    }
+    // 1) Try Shizuku cmd connectivity airplane-mode enable|disable
+    if (ShizukuBridge.getStatus(context) == ShizukuStatus.READY) {
+      val res = ShizukuBridge.setAirplaneMode(enabled)
+      if (res.succeeded) {
+        delay(500L)
+        if (isAirplaneModeOn() == enabled) {
+          return ActionOutcome(
+            executed = true,
+            message = "Airplane mode -> $desiredLabel (Shizuku)",
+          )
+        }
+      }
+    }
+    // 2) Fallback: Quick Settings tile click via Accessibility
+    val a11y = PulseAccessibilityService.instance
+    if (a11y != null) {
+      val (clicked, reason) = a11y.toggleAirplaneModeViaQuickSettings(enabled)
+      if (clicked) {
+        delay(700L)
+        val verified = isAirplaneModeOn() == enabled
+        return if (verified) {
+          ActionOutcome(executed = true, message = "Airplane mode -> $desiredLabel (Quick Settings)")
+        } else {
+          ActionOutcome(
+            executed = false,
+            partialWarning = true,
+            message = "Clicked Airplane mode tile but state did not change to $desiredLabel",
+          )
+        }
+      }
+      return ActionOutcome(executed = false, partialWarning = true, message = reason)
+    }
+    return ActionOutcome(
+      executed = false,
+      partialWarning = true,
+      message = "Cannot toggle Airplane mode: Shizuku not authorized and Accessibility Service is disabled",
+    )
+  }
 
   companion object {
     const val CHANNEL_ENGINE = "pulsemacro_engine"

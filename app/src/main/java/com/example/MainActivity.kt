@@ -107,14 +107,17 @@ import com.example.ui.screens.DefaultDataScreen
 import com.example.ui.screens.GesturePickerScreen
 import com.example.ui.screens.GestureStudioMode
 import com.example.ui.screens.GroupEntriesDetailScreen
+import com.example.ui.screens.DataTableDetailScreen
 import com.example.ui.screens.GroupWorkspaceScreen
 import com.example.ui.screens.LogsScreen
 import com.example.ui.screens.MacroEditorScreen
 import com.example.ui.screens.MacroLibraryScreen
 import com.example.ui.screens.MacrosScreen
 import com.example.ui.screens.MyDataScreen
+import com.example.ui.screens.SchedulesScreen
 import com.example.ui.screens.ScriptsScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.StepEditorScreen
 import com.example.ui.screens.TemplatesScreen
 import com.example.ui.theme.PulseMacroTheme
 import com.example.ui.viewmodel.PulseMacroViewModel
@@ -133,6 +136,12 @@ sealed interface PulseRoute {
   @Serializable data object MyData : PulseRoute
 
   @Serializable data class DefaultDataDetail(val profileId: String) : PulseRoute
+
+  @Serializable data class DataTableDetail(val tableId: String) : PulseRoute
+
+  @Serializable data class StepEditor(val openRepeat: Boolean = false) : PulseRoute
+
+  @Serializable data object Schedules : PulseRoute
 
   @Serializable data class GroupWorkspaceDetail(val workspaceId: String) : PulseRoute
 
@@ -211,10 +220,20 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
   val isAccessibilityConnected by viewModel.isAccessibilityConnected.collectAsStateWithLifecycle()
   val runningMacro by viewModel.runningMacro.collectAsStateWithLifecycle()
   val scriptConsole by viewModel.scriptConsole.collectAsStateWithLifecycle()
+  val recorderPhase by viewModel.recorderPhase.collectAsStateWithLifecycle()
   val isRecordingActions by viewModel.isRecordingActions.collectAsStateWithLifecycle()
+  val isRecorderPaused by viewModel.isRecorderPaused.collectAsStateWithLifecycle()
   val recordedSteps by viewModel.recordedSteps.collectAsStateWithLifecycle()
   val isReplayingRecording by viewModel.isReplayingRecording.collectAsStateWithLifecycle()
   val playbackCursor by viewModel.playbackCursor.collectAsStateWithLifecycle()
+  val replayFailure by viewModel.replayFailure.collectAsStateWithLifecycle()
+  val selectedRecorderProfileId by viewModel.selectedRecorderProfileId.collectAsStateWithLifecycle()
+  val pendingSavePrompt by viewModel.pendingSavePrompt.collectAsStateWithLifecycle()
+  val rowResults by viewModel.rowResults.collectAsStateWithLifecycle()
+  val lastRepeatConfig by viewModel.lastRepeatConfig.collectAsStateWithLifecycle()
+  val shizukuStatus by viewModel.shizukuStatus.collectAsStateWithLifecycle()
+  val clearDataBackend by viewModel.clearDataBackend.collectAsStateWithLifecycle()
+  val otpListenerEnabled by viewModel.otpListenerEnabled.collectAsStateWithLifecycle()
   val recorderSandboxText by viewModel.recorderSandboxText.collectAsStateWithLifecycle()
   val accountProfile by viewModel.accountProfile.collectAsStateWithLifecycle()
   val nowMs by viewModel.nowMs.collectAsStateWithLifecycle()
@@ -446,17 +465,30 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
 
               composable<PulseRoute.Recorder> {
                 ActionRecorderScreen(
+                  recorderPhase = recorderPhase,
                   isRecording = isRecordingActions,
+                  isPaused = isRecorderPaused,
                   isReplaying = isReplayingRecording,
                   recordedSteps = recordedSteps,
                   playbackCursor = playbackCursor,
+                  replayFailure = replayFailure,
+                  pendingSavePrompt = pendingSavePrompt,
+                  defaultProfiles = workspaceTools.defaultDataProfiles,
+                  selectedProfileId = selectedRecorderProfileId,
                   sandboxText = recorderSandboxText,
                   isAccessibilityConnected =
                     isAccessibilityConnected || diagnostics.isAccessibilityActive,
                   onStartRecording = { viewModel.startActionRecording() },
+                  onStartRecordingInApp = viewModel::startRecordingInApp,
+                  onTogglePause = viewModel::toggleRecorderPause,
                   onStopRecording = viewModel::stopActionRecording,
                   onClearRecording = viewModel::clearRecordedSteps,
                   onRemoveStep = viewModel::removeRecordedStep,
+                  onAssignFieldType = viewModel::assignRecordedStepFieldType,
+                  onUpdateStepTimeout = viewModel::updateRecordedStepTimeout,
+                  onSelectProfile = viewModel::selectRecorderProfile,
+                  onConsumePendingSavePrompt = viewModel::consumeRecorderSavePrompt,
+                  onClearReplayFailure = viewModel::clearReplayFailure,
                   onReplay = viewModel::replayRecordedActions,
                   onStopReplay = viewModel::stopRecordingReplay,
                   onSaveAsMacro = { name ->
@@ -470,6 +502,63 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                   },
                   onSandboxTextChange = viewModel::updateRecorderSandboxText,
                   onRecordInAppStep = viewModel::recordInAppStep,
+                  onOpenAccessibilitySettings = {
+                    runCatching {
+                      context.startActivity(
+                        Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                      )
+                    }
+                  },
+                  onOpenStepEditor = { navController.navigate(PulseRoute.StepEditor(openRepeat = false)) },
+                  onOpenRepeatRunner = { navController.navigate(PulseRoute.StepEditor(openRepeat = true)) },
+                  onOpenSchedules = { navController.navigate(PulseRoute.Schedules) },
+                  onBack = { navController.popBackStack() },
+                )
+              }
+
+              composable<PulseRoute.StepEditor> { entry ->
+                val args = entry.toRoute<PulseRoute.StepEditor>()
+                StepEditorScreen(
+                  initialOpenRepeat = args.openRepeat,
+                  steps = recordedSteps,
+                  profiles = workspaceTools.defaultDataProfiles,
+                  tables = workspaceTools.dataTables,
+                  selectedProfileId = selectedRecorderProfileId,
+                  lastResults = rowResults,
+                  lastRepeatConfig = lastRepeatConfig,
+                  isAccessibilityConnected =
+                    isAccessibilityConnected || diagnostics.isAccessibilityActive,
+                  onReorderStep = viewModel::reorderRecordedStep,
+                  onDuplicateStep = viewModel::duplicateRecordedStep,
+                  onDeleteStep = viewModel::removeRecordedStep,
+                  onInsertStepAt = viewModel::insertRecordedStepAt,
+                  onToggleStepEnabled = viewModel::toggleRecordedStepEnabled,
+                  onUpdateStep = viewModel::updateRecordedStepConfig,
+                  onReplaceAllSteps = viewModel::replaceAllRecordedSteps,
+                  onRequestRepickLive = viewModel::requestLiveRepickForStep,
+                  onRunSingleStep = viewModel::runSingleRecordedStep,
+                  onRunFromStep = viewModel::runRecordedFromStep,
+                  onStartRepeatRun = viewModel::startRepeatRun,
+                  onRerunFailedRows = viewModel::rerunFailedRowsOnly,
+                  onOpenTableToFix = { tableId ->
+                    navController.navigate(PulseRoute.DataTableDetail(tableId))
+                  },
+                  onNotifyMessage = viewModel::showMessage,
+                  onBack = { navController.popBackStack() },
+                )
+              }
+
+              composable<PulseRoute.Schedules> {
+                SchedulesScreen(
+                  schedules = workspaceTools.schedules,
+                  currentSteps = recordedSteps,
+                  profiles = workspaceTools.defaultDataProfiles,
+                  tables = workspaceTools.dataTables,
+                  onSaveSchedule = viewModel::saveSchedule,
+                  onToggleSchedule = viewModel::toggleSchedule,
+                  onDeleteSchedule = viewModel::deleteSchedule,
+                  onRunNow = viewModel::runScheduleNow,
                   onOpenAccessibilitySettings = {
                     runCatching {
                       context.startActivity(
@@ -522,6 +611,7 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                 MyDataScreen(
                   defaultProfiles = workspaceTools.defaultDataProfiles,
                   groupWorkspaces = workspaceTools.groupDataWorkspaces,
+                  dataTables = workspaceTools.dataTables,
                   onGenerateNow = {
                     viewModel.generateDataProfileNow { created ->
                       navController.navigate(PulseRoute.DefaultDataDetail(created.id))
@@ -537,6 +627,21 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                       )
                     }
                   },
+                  onCreateTable = { name, cols ->
+                    viewModel.createDataTable(name, cols) { created ->
+                      navController.navigate(PulseRoute.DataTableDetail(created.id))
+                    }
+                  },
+                  onImportTableCsv = { name, rawCsv ->
+                    viewModel.importDataTableFromCsv(name, rawCsv) { created ->
+                      navController.navigate(PulseRoute.DataTableDetail(created.id))
+                    }
+                  },
+                  onOpenTable = { tableId ->
+                    navController.navigate(PulseRoute.DataTableDetail(tableId))
+                  },
+                  onRenameTable = viewModel::renameDataTable,
+                  onDeleteTable = viewModel::deleteDataTable,
                   onOpenDefaultProfile = { profileId ->
                     navController.navigate(PulseRoute.DefaultDataDetail(profileId))
                   },
@@ -552,6 +657,28 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                   },
                   onRenameUploadedFile = viewModel::renameDataGroup,
                   onDeleteUploadedFile = viewModel::deleteDataGroup,
+                  onNotifyMessage = viewModel::showMessage,
+                  onBack = { navController.popBackStack() },
+                )
+              }
+
+              composable<PulseRoute.DataTableDetail> { entry ->
+                val args = entry.toRoute<PulseRoute.DataTableDetail>()
+                val table = workspaceTools.dataTables.firstOrNull { it.id == args.tableId }
+                DataTableDetailScreen(
+                  table = table,
+                  onAddColumn = { col -> viewModel.addDataTableColumn(args.tableId, col) },
+                  onRemoveColumn = { col -> viewModel.removeDataTableColumn(args.tableId, col) },
+                  onUpsertRow = { rowId, cells ->
+                    viewModel.upsertDataTableRow(args.tableId, rowId, cells)
+                  },
+                  onDeleteRow = { rowId -> viewModel.deleteDataTableRow(args.tableId, rowId) },
+                  onImportRows = { rows, replace ->
+                    viewModel.appendDataTableRows(args.tableId, rows, replace)
+                  },
+                  onGenerateRows = { count ->
+                    viewModel.appendGeneratedTableRows(args.tableId, count)
+                  },
                   onNotifyMessage = viewModel::showMessage,
                   onBack = { navController.popBackStack() },
                 )
@@ -684,6 +811,11 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                   onSetHapticsEnabled = viewModel::setHapticsEnabled,
                   onSetShakeSensitivity = viewModel::setShakeSensitivity,
                   onRefreshDiagnostics = viewModel::refreshDiagnostics,
+                  shizukuStatus = shizukuStatus,
+                  clearDataBackend = clearDataBackend,
+                  otpListenerEnabled = otpListenerEnabled,
+                  onRequestShizukuPermission = viewModel::requestShizukuPermission,
+                  onOpenSchedules = { navController.navigate(PulseRoute.Schedules) },
                 )
               }
 

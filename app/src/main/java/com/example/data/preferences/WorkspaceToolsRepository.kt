@@ -9,6 +9,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.domain.model.Macro
 import com.example.domain.model.MacroAction
 import com.example.domain.model.MacroCategory
+import com.example.engine.ScheduledRunItem
 import java.util.UUID
 import kotlin.random.Random
 import kotlinx.coroutines.flow.Flow
@@ -873,11 +874,206 @@ class WorkspaceToolsRepository(private val context: Context) {
             },
         )
       }
+    val importedTables =
+      payload.dataTables.map { table ->
+        table.copy(
+          id = UUID.randomUUID().toString(),
+          rows = table.rows.map { it.copy(id = UUID.randomUUID().toString()) },
+        )
+      }
     updateState { state ->
       state.copy(
         defaultDataProfiles = importedProfiles + state.defaultDataProfiles,
         groupDataWorkspaces = importedWorkspaces + state.groupDataWorkspaces,
+        dataTables = importedTables + state.dataTables,
       )
+    }
+  }
+
+  suspend fun createDataTable(name: String, columns: List<String>): DataTableItem {
+    val cleanCols =
+      columns.map { it.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }
+        .ifEmpty { listOf("email", "password") }
+    val table =
+      DataTableItem(
+        name = name.trim().ifBlank { "Untitled Table" },
+        columns = cleanCols,
+        rows = emptyList(),
+      )
+    updateState { state ->
+      state.copy(dataTables = listOf(table) + state.dataTables)
+    }
+    return table
+  }
+
+  suspend fun importDataTable(table: DataTableItem): DataTableItem {
+    val normalized =
+      table.copy(
+        id = UUID.randomUUID().toString(),
+        rows = table.rows.map { it.copy(id = UUID.randomUUID().toString()) },
+      )
+    updateState { state ->
+      state.copy(dataTables = listOf(normalized) + state.dataTables)
+    }
+    return normalized
+  }
+
+  suspend fun renameDataTable(tableId: String, newName: String) {
+    val clean = newName.trim()
+    if (clean.isBlank()) return
+    updateState { state ->
+      state.copy(
+        dataTables =
+          state.dataTables.map { if (it.id == tableId) it.copy(name = clean) else it }
+      )
+    }
+  }
+
+  suspend fun deleteDataTable(tableId: String) {
+    updateState { state ->
+      state.copy(dataTables = state.dataTables.filterNot { it.id == tableId })
+    }
+  }
+
+  suspend fun addDataTableColumn(tableId: String, columnName: String) {
+    val clean = columnName.trim()
+    if (clean.isBlank()) return
+    updateState { state ->
+      state.copy(
+        dataTables =
+          state.dataTables.map { table ->
+            if (table.id != tableId) table
+            else if (table.columns.any { it.equals(clean, ignoreCase = true) }) table
+            else {
+              table.copy(
+                columns = table.columns + clean,
+                rows = table.rows.map { row -> row.copy(cells = row.cells + (clean to "")) },
+              )
+            }
+          }
+      )
+    }
+  }
+
+  suspend fun removeDataTableColumn(tableId: String, columnName: String) {
+    updateState { state ->
+      state.copy(
+        dataTables =
+          state.dataTables.map { table ->
+            if (table.id != tableId) table
+            else {
+              table.copy(
+                columns = table.columns.filterNot { it == columnName },
+                rows = table.rows.map { row -> row.copy(cells = row.cells - columnName) },
+              )
+            }
+          }
+      )
+    }
+  }
+
+  suspend fun upsertDataTableRow(
+    tableId: String,
+    rowId: String?,
+    cells: Map<String, String>,
+  ) {
+    updateState { state ->
+      state.copy(
+        dataTables =
+          state.dataTables.map { table ->
+            if (table.id != tableId) table
+            else {
+              val normalizedCells =
+                buildMap {
+                  table.columns.forEach { col ->
+                    put(col, cells[col]?.trim().orEmpty())
+                  }
+                }
+              if (rowId == null) {
+                table.copy(rows = table.rows + DataTableRow(cells = normalizedCells))
+              } else {
+                table.copy(
+                  rows =
+                    table.rows.map { row ->
+                      if (row.id == rowId) row.copy(cells = normalizedCells) else row
+                    }
+                )
+              }
+            }
+          }
+      )
+    }
+  }
+
+  suspend fun deleteDataTableRow(tableId: String, rowId: String) {
+    updateState { state ->
+      state.copy(
+        dataTables =
+          state.dataTables.map { table ->
+            if (table.id != tableId) table
+            else table.copy(rows = table.rows.filterNot { it.id == rowId })
+          }
+      )
+    }
+  }
+
+  suspend fun appendDataTableRows(
+    tableId: String,
+    newRows: List<DataTableRow>,
+    replaceExisting: Boolean = false,
+  ) {
+    if (newRows.isEmpty() && !replaceExisting) return
+    updateState { state ->
+      state.copy(
+        dataTables =
+          state.dataTables.map { table ->
+            if (table.id != tableId) table
+            else {
+              val updatedRows = if (replaceExisting) newRows else table.rows + newRows
+              table.copy(rows = updatedRows)
+            }
+          }
+      )
+    }
+  }
+
+  suspend fun appendGeneratedTableRows(tableId: String, count: Int) {
+    val safeCount = count.coerceIn(1, 200)
+    updateState { state ->
+      state.copy(
+        dataTables =
+          state.dataTables.map { table ->
+            if (table.id != tableId) table
+            else {
+              val generated =
+                (0 until safeCount).map {
+                  DataTableRow(cells = buildGeneratedRow(table.columns))
+                }
+              table.copy(rows = table.rows + generated)
+            }
+          }
+      )
+    }
+  }
+
+  fun buildGeneratedProfile(name: String = "Generated"): DefaultDataProfile {
+    return DefaultDataProfile(name = name, fields = buildGeneratedDefaultFields())
+  }
+
+  fun buildGeneratedRow(columns: List<String>): Map<String, String> {
+    val fields = buildGeneratedDefaultFields()
+    return buildMap {
+      columns.forEach { col ->
+        val ft = com.example.engine.FieldTypeMapper.classifyColumnName(col)
+        val exact = fields.firstOrNull { it.label.equals(col.trim(), ignoreCase = true) }?.value
+        val byType =
+          if (ft != com.example.engine.FieldType.UNKNOWN) {
+            ft.profileLabels.firstNotNullOfOrNull { label ->
+              fields.firstOrNull { it.label.equals(label, ignoreCase = true) }?.value
+            }
+          } else null
+        put(col, exact ?: byType ?: "${col.trim()}_${Random.nextInt(100, 999)}")
+      }
     }
   }
 
@@ -1026,5 +1222,61 @@ class WorkspaceToolsRepository(private val context: Context) {
       DefaultDataField(label = "Security Answer", value = secAnswer),
       DefaultDataField(label = "Notes", value = "Auto-generated test & macro profile"),
     )
+  }
+
+  suspend fun upsertSchedule(item: ScheduledRunItem): ScheduledRunItem {
+    updateState { state ->
+      val idx = state.schedules.indexOfFirst { it.id == item.id }
+      val next =
+        if (idx >= 0) {
+          state.schedules.toMutableList().apply { this[idx] = item }
+        } else {
+          listOf(item) + state.schedules
+        }
+      state.copy(schedules = next)
+    }
+    return item
+  }
+
+  suspend fun toggleSchedule(scheduleId: String, enabled: Boolean, nextTriggerAtMs: Long?) {
+    updateState { state ->
+      state.copy(
+        schedules =
+          state.schedules.map { s ->
+            if (s.id == scheduleId) s.copy(isEnabled = enabled, nextTriggerAtMs = nextTriggerAtMs)
+            else s
+          }
+      )
+    }
+  }
+
+  suspend fun updateScheduleOutcome(
+    scheduleId: String,
+    isEnabled: Boolean,
+    nextTriggerAtMs: Long?,
+    lastRunAtMs: Long,
+    lastResult: String,
+  ) {
+    updateState { state ->
+      state.copy(
+        schedules =
+          state.schedules.map { s ->
+            if (s.id == scheduleId) {
+              s.copy(
+                isEnabled = isEnabled,
+                nextTriggerAtMs = nextTriggerAtMs,
+                lastRunAtMs = lastRunAtMs,
+                lastResult = lastResult,
+              )
+            } else s
+          }
+      )
+    }
+  }
+
+  suspend fun deleteSchedule(scheduleId: String) {
+    updateState { state ->
+      state.copy(schedules = state.schedules.filterNot { it.id == scheduleId })
+    }
   }
 }

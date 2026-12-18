@@ -6,4 +6,9 @@
     <string name="notification_channel_engine_desc">Keeps background triggers and scheduled macros active reliably.</string>
     <string name="notification_channel_alerts_name">Macro Alerts</string>
     <string name="notification_channel_alerts_desc">Notifications triggered by your custom macros and scripts.</string>
+    <string name="accessibility_restricted_settings_title">Android 13+ Restricted Settings</string>
+    <string name="accessibility_restricted_settings_body">If the Accessibility toggle is greyed out: open Settings → Apps → PulseDroid → tap the ⋮ menu → Allow restricted settings, then return here to enable PulseDroid.</string>
+    <string name="otp_listener_service_label">PulseDroid OTP Notification Reader</string>
+    <string name="automation_terms_notice">Automating third-party apps or services may violate their terms of use. Use PulseDroid only on apps and accounts you are authorized to automate.</string>
+    <string name="shizuku_setup_steps">1. Install Shizuku from the official release or Play Store.\n2. Enable Developer options → Wireless debugging on Android 11+.\n3. Open Shizuku → Pairing → enter the 6-digit code.\n4. Start Shizuku, then return here and tap Request Permission.</string>
 </resources>

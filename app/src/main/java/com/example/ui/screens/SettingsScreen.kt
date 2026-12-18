@@ -33,7 +33,21 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.SettingsSuggest
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.BatteryAlert
+import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.res.stringResource
+import com.example.R
+import com.example.engine.ClearDataBackend
+import com.example.engine.PulseOtpNotificationListenerService
+import com.example.engine.ScheduleAlarmScheduler
+import com.example.engine.ShizukuStatus
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -89,6 +103,11 @@ fun SettingsScreen(
   onSetHapticsEnabled: (Boolean) -> Unit,
   onSetShakeSensitivity: (Float) -> Unit,
   onRefreshDiagnostics: () -> Unit,
+  shizukuStatus: ShizukuStatus = ShizukuStatus.NOT_INSTALLED,
+  clearDataBackend: ClearDataBackend = ClearDataBackend.UNAVAILABLE,
+  otpListenerEnabled: Boolean = false,
+  onRequestShizukuPermission: () -> Unit = {},
+  onOpenSchedules: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -102,7 +121,9 @@ fun SettingsScreen(
     }
 
   val accessibilityActive = isAccessibilityConnected || diagnostics.isAccessibilityActive
-  val engineGroupCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) 5 else 4
+  val exactAlarmsOk = ScheduleAlarmScheduler.canScheduleExactAlarms(context)
+  val batteryExemptOk = ScheduleAlarmScheduler.isIgnoringBatteryOptimizations(context)
+  val engineGroupCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) 8 else 7
   val hapticsGroupCount = 2
 
   val itemColors =
@@ -379,6 +400,190 @@ fun SettingsScreen(
               Text("Post Notifications")
             }
           }
+
+          val otpIdx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) 5 else 4
+          SegmentedListItem(
+            onClick = {
+              haptics.click()
+              PulseOtpNotificationListenerService.openSettings(context)
+            },
+            shapes = ListItemDefaults.segmentedShapes(index = otpIdx, count = engineGroupCount),
+            colors = itemColors,
+            modifier = Modifier.testTag("settings_otp_listener_item"),
+            leadingContent = {
+              SettingsLeadingIcon(icon = Icons.Filled.Sms, active = otpListenerEnabled)
+            },
+            supportingContent = {
+              Text(
+                if (otpListenerEnabled)
+                  "Active — Wait for OTP reads verification codes securely (masked)"
+                else "Enable Notification Access for automatic OTP capture"
+              )
+            },
+            trailingContent = {
+              StatusBadge(isGranted = otpListenerEnabled, pendingText = "Enable")
+            },
+          ) {
+            Text("OTP Notification Listener")
+          }
+
+          SegmentedListItem(
+            onClick = {
+              haptics.click()
+              ScheduleAlarmScheduler.openExactAlarmSettings(context)
+            },
+            shapes = ListItemDefaults.segmentedShapes(index = otpIdx + 1, count = engineGroupCount),
+            colors = itemColors,
+            modifier = Modifier.testTag("settings_exact_alarms_item"),
+            leadingContent = {
+              SettingsLeadingIcon(icon = Icons.Filled.Alarm, active = exactAlarmsOk)
+            },
+            supportingContent = {
+              Text(
+                if (exactAlarmsOk) "Allowed — scheduled runs trigger on time"
+                else "Grant exact alarm access on Android 12+ for schedules"
+              )
+            },
+            trailingContent = {
+              StatusBadge(isGranted = exactAlarmsOk, pendingText = "Allow")
+            },
+          ) {
+            Text("Exact Alarms (Schedules)")
+          }
+
+          SegmentedListItem(
+            onClick = {
+              haptics.click()
+              ScheduleAlarmScheduler.openBatteryOptimizationSettings(context)
+            },
+            shapes = ListItemDefaults.segmentedShapes(index = otpIdx + 2, count = engineGroupCount),
+            colors = itemColors,
+            modifier = Modifier.testTag("settings_battery_opt_item"),
+            leadingContent = {
+              SettingsLeadingIcon(icon = Icons.Filled.BatteryAlert, active = batteryExemptOk)
+            },
+            supportingContent = {
+              Text(
+                if (batteryExemptOk) "Exempt — background & scheduled runs stay reliable"
+                else "Disable battery optimization for reliable unattended runs"
+              )
+            },
+            trailingContent = {
+              StatusBadge(isGranted = batteryExemptOk, pendingText = "Exempt")
+            },
+          ) {
+            Text("Battery Optimization Exemption")
+          }
+        }
+      }
+
+      // Clear App Data Backend & Shizuku status card
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsGroupLabel("Clear App Data & Shizuku")
+        Surface(
+          shape = MaterialTheme.shapes.extraLarge,
+          color = MaterialTheme.colorScheme.surfaceContainer,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+          modifier = Modifier.fillMaxWidth().testTag("settings_shizuku_card"),
+        ) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              SettingsLeadingIcon(
+                icon = Icons.Filled.CleaningServices,
+                active = clearDataBackend != ClearDataBackend.UNAVAILABLE,
+              )
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "Active Backend: ${clearDataBackend.label}",
+                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                )
+                Text(
+                  text = clearDataBackend.summary,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(
+                  Icons.Filled.Terminal,
+                  contentDescription = null,
+                  tint =
+                    if (shizukuStatus == ShizukuStatus.READY) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(18.dp),
+                )
+                Text(
+                  text = "Shizuku Status",
+                  style = MaterialTheme.typography.labelLarge,
+                )
+              }
+              StatusBadge(
+                isGranted = shizukuStatus == ShizukuStatus.READY,
+                activeText = shizukuStatus.label,
+                pendingText = shizukuStatus.label,
+              )
+            }
+
+            if (shizukuStatus == ShizukuStatus.PERMISSION_NEEDED) {
+              FilledTonalButton(
+                onClick = {
+                  haptics.confirm()
+                  onRequestShizukuPermission()
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("request_shizuku_permission_button"),
+              ) {
+                Text("Grant Shizuku Permission")
+              }
+            } else if (shizukuStatus != ShizukuStatus.READY) {
+              Text(
+                text = stringResource(R.string.shizuku_setup_steps),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
+
+        SegmentedListItem(
+          onClick = {
+            haptics.click()
+            onOpenSchedules()
+          },
+          shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
+          colors = itemColors,
+          modifier = Modifier.testTag("settings_schedules_item"),
+          leadingContent = {
+            SettingsLeadingIcon(icon = Icons.Filled.Schedule, active = true)
+          },
+          supportingContent = {
+            Text("Manage one-time, daily, and weekday automated runs")
+          },
+          trailingContent = {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+              contentDescription = "Open Schedules",
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          },
+        ) {
+          Text("Schedules")
         }
       }
 
@@ -443,6 +648,20 @@ fun SettingsScreen(
             Text("Shake Trigger Threshold")
           }
         }
+      }
+
+      Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth().testTag("settings_terms_notice"),
+      ) {
+        Text(
+          text = stringResource(R.string.automation_terms_notice),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.padding(14.dp),
+        )
       }
     }
   }

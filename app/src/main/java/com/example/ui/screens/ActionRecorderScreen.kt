@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -12,21 +15,26 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,25 +42,43 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Gesture
+import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PauseCircle
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SettingsApplications
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.AdsClick
+import androidx.compose.material.icons.filled.AirplanemodeActive
+import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.outlined.AccessibilityNew
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -64,12 +90,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -78,12 +106,19 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.preferences.DefaultDataProfile
+import com.example.engine.FieldType
 import com.example.engine.PlaybackCursorState
 import com.example.engine.RecordedStep
 import com.example.engine.RecordedStepKind
+import com.example.engine.RecorderPhase
+import com.example.engine.ReplayFailureInfo
 import com.example.ui.components.PulseTopAppBar
 import com.example.ui.components.PulsingRecordOrb
 import com.example.ui.haptics.LocalHapticEngine
@@ -92,19 +127,41 @@ import com.example.ui.theme.LocalPulseColors
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+private data class LaunchableAppInfo(
+  val packageName: String,
+  val label: String,
+)
+
+@OptIn(
+  ExperimentalMaterial3Api::class,
+  ExperimentalMaterial3ExpressiveApi::class,
+  ExperimentalLayoutApi::class,
+)
 @Composable
 fun ActionRecorderScreen(
+  recorderPhase: RecorderPhase,
   isRecording: Boolean,
+  isPaused: Boolean,
   isReplaying: Boolean,
   recordedSteps: List<RecordedStep>,
   playbackCursor: PlaybackCursorState?,
+  replayFailure: ReplayFailureInfo?,
+  pendingSavePrompt: Boolean,
+  defaultProfiles: List<DefaultDataProfile>,
+  selectedProfileId: String?,
   sandboxText: String,
   isAccessibilityConnected: Boolean,
   onStartRecording: () -> Unit,
+  onStartRecordingInApp: (String) -> Unit,
+  onTogglePause: () -> Unit,
   onStopRecording: () -> Unit,
   onClearRecording: () -> Unit,
   onRemoveStep: (String) -> Unit,
+  onAssignFieldType: (stepId: String, fieldType: FieldType, customName: String, fixedValue: String) -> Unit,
+  onUpdateStepTimeout: (stepId: String, timeoutMs: Long) -> Unit,
+  onSelectProfile: (String?) -> Unit,
+  onConsumePendingSavePrompt: () -> Unit,
+  onClearReplayFailure: () -> Unit,
   onReplay: () -> Unit,
   onStopReplay: () -> Unit,
   onSaveAsMacro: (String) -> Unit,
@@ -120,6 +177,9 @@ fun ActionRecorderScreen(
     normEndY: Float?,
   ) -> Unit,
   onOpenAccessibilitySettings: () -> Unit,
+  onOpenStepEditor: () -> Unit = {},
+  onOpenRepeatRunner: () -> Unit = onOpenStepEditor,
+  onOpenSchedules: () -> Unit = {},
   onBack: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -136,6 +196,20 @@ fun ActionRecorderScreen(
 
   var showSaveDialog by remember { mutableStateOf(false) }
   var macroNameInput by remember { mutableStateOf("") }
+  var showAppPicker by remember { mutableStateOf(false) }
+  var editingStep by remember { mutableStateOf<RecordedStep?>(null) }
+  var showProfileMenu by remember { mutableStateOf(false) }
+
+  LaunchedEffect(pendingSavePrompt) {
+    if (pendingSavePrompt && recordedSteps.isNotEmpty()) {
+      macroNameInput = "Recorded Flow (${recordedSteps.size} steps)"
+      showSaveDialog = true
+      onConsumePendingSavePrompt()
+    }
+  }
+
+  val activeProfile =
+    defaultProfiles.firstOrNull { it.id == selectedProfileId } ?: defaultProfiles.firstOrNull()
 
   Scaffold(
     modifier = modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -156,6 +230,15 @@ fun ActionRecorderScreen(
           }
         },
         actions = {
+          IconButton(
+            onClick = {
+              haptics.click()
+              onOpenSchedules()
+            },
+            modifier = Modifier.testTag("recorder_schedules_button"),
+          ) {
+            Icon(Icons.Filled.Schedule, contentDescription = "Schedules")
+          }
           if (recordedSteps.isNotEmpty() && !isRecording && !isReplaying) {
             IconButton(
               onClick = {
@@ -174,8 +257,118 @@ fun ActionRecorderScreen(
     LazyColumn(
       modifier = Modifier.fillMaxSize().padding(innerPadding),
       contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
-      verticalArrangement = Arrangement.spacedBy(20.dp),
+      verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
+      // Android 13+ Accessibility onboarding card
+      if (!isAccessibilityConnected) {
+        item(key = "accessibility_onboarding") {
+          Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
+            modifier = Modifier.fillMaxWidth().testTag("recorder_accessibility_onboarding"),
+          ) {
+            Column(
+              modifier = Modifier.fillMaxWidth().padding(16.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Icon(
+                  Icons.Outlined.AccessibilityNew,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Text(
+                  text = stringResource(R.string.accessibility_restricted_settings_title),
+                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                  color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+              }
+              Text(
+                text =
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    stringResource(R.string.accessibility_restricted_settings_body)
+                  } else {
+                    "Enable PulseDroid in Accessibility settings to record actions and show the live floating HUD over other apps."
+                  },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+              )
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(
+                  onClick = {
+                    haptics.click()
+                    onOpenAccessibilitySettings()
+                  },
+                  modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                  Text("Open Accessibility Settings")
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                  TextButton(
+                    onClick = {
+                      runCatching {
+                        context.startActivity(
+                          Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = android.net.Uri.parse("package:${context.packageName}")
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                          }
+                        )
+                      }
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                  ) {
+                    Text("App Info")
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Replay failure alert banner
+      if (replayFailure != null) {
+        item(key = "replay_failure_banner") {
+          Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.errorContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+            modifier = Modifier.fillMaxWidth().testTag("recorder_failure_banner"),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(14.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Icon(
+                Icons.Filled.ErrorOutline,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onErrorContainer,
+              )
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "Step ${replayFailure.stepIndex + 1} failed (${replayFailure.stepLabel})",
+                  style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                  color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+                Text(
+                  text = replayFailure.reason,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+              }
+              TextButton(onClick = onClearReplayFailure) {
+                Text("Dismiss")
+              }
+            }
+          }
+        }
+      }
+
       // Recorder Control Card
       item(key = "recorder_controls") {
         Surface(
@@ -184,35 +377,43 @@ fun ActionRecorderScreen(
           border =
             BorderStroke(
               1.dp,
-              if (isRecording) MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
-              else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+              when {
+                isRecording && !isPaused -> MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
+                isReplaying -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.6f)
+                else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+              },
             ),
           tonalElevation = 4.dp,
         ) {
           Column(
-            modifier = Modifier.fillMaxWidth().padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
           ) {
             Row(
               modifier = Modifier.fillMaxWidth(),
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-              PulsingRecordOrb(isRecording = isRecording, isReplaying = isReplaying)
+              PulsingRecordOrb(
+                isRecording = isRecording && !isPaused,
+                isReplaying = isReplaying && !isPaused,
+              )
               Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                   text =
                     when {
-                      isRecording -> "Recording User Actions"
+                      recorderPhase == RecorderPhase.PAUSED -> "Recording Paused"
+                      isRecording -> "● Recording Live HUD"
+                      isReplaying && isPaused -> "Replay Paused"
                       isReplaying -> "Executing Recorded Flow"
-                      else -> "Behavior Recorder Ready"
+                      else -> "Live Action Recorder"
                     },
                   style = MaterialTheme.typography.titleLarge,
                 )
                 Text(
                   text =
                     if (isAccessibilityConnected)
-                      "Captures both in-app pad & external app events"
+                      "Pick an app to launch with the floating recording HUD"
                     else "Use Capture Pad below, or enable Accessibility for other apps",
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -220,30 +421,63 @@ fun ActionRecorderScreen(
               }
             }
 
-            if (!isAccessibilityConnected) {
-              AssistChip(
-                onClick = {
-                  haptics.click()
-                  onOpenAccessibilitySettings()
-                },
-                label = { Text("Enable Accessibility for cross-app capture & replay") },
-                leadingIcon = {
+            // DefaultDataProfile selector for replay value resolution
+            Box(modifier = Modifier.fillMaxWidth()) {
+              Surface(
+                onClick = { if (defaultProfiles.isNotEmpty()) showProfileMenu = true },
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("recorder_profile_selector"),
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                   Icon(
-                    Icons.Outlined.AccessibilityNew,
+                    Icons.Filled.Person,
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
                   )
-                },
-                colors =
-                  AssistChipDefaults.assistChipColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f)
-                  ),
-              )
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      text = "Replay Data Profile",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                      text =
+                        activeProfile?.let { "${it.name} (${it.fields.size} fields)" }
+                          ?: "No profile yet — create one in My Data",
+                      style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                      color = MaterialTheme.colorScheme.onSurface,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                }
+              }
+              DropdownMenu(
+                expanded = showProfileMenu,
+                onDismissRequest = { showProfileMenu = false },
+              ) {
+                defaultProfiles.forEach { profile ->
+                  DropdownMenuItem(
+                    text = { Text("${profile.name} (${profile.fields.size} fields)") },
+                    onClick = {
+                      onSelectProfile(profile.id)
+                      showProfileMenu = false
+                    },
+                  )
+                }
+              }
             }
 
             Row(
               modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               Button(
                 onClick = {
@@ -252,7 +486,7 @@ fun ActionRecorderScreen(
                     onStopRecording()
                   } else {
                     haptics.confirm()
-                    onStartRecording()
+                    showAppPicker = true
                   }
                 },
                 colors =
@@ -262,37 +496,65 @@ fun ActionRecorderScreen(
                       contentColor = MaterialTheme.colorScheme.onError,
                     )
                   else ButtonDefaults.buttonColors(),
-                modifier = Modifier.weight(1f).testTag("record_toggle_button"),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("record_toggle_button"),
               ) {
                 Icon(
                   imageVector = if (isRecording) Icons.Filled.Stop else Icons.Filled.FiberManualRecord,
                   contentDescription = null,
                   modifier = Modifier.size(18.dp),
                 )
-                Spacer(Modifier.width(8.dp))
-                Text(if (isRecording) "Stop" else "Record")
+                Spacer(Modifier.width(6.dp))
+                Text(if (isRecording) "Stop" else "Record", maxLines = 1)
               }
 
-              FilledTonalButton(
-                onClick = {
-                  if (isReplaying) {
-                    haptics.click()
-                    onStopReplay()
-                  } else {
+              if (isRecording || isReplaying) {
+                FilledTonalButton(
+                  onClick = {
+                    haptics.tick()
+                    onTogglePause()
+                  },
+                  modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("record_pause_button"),
+                ) {
+                  Icon(
+                    if (isPaused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Spacer(Modifier.width(4.dp))
+                  Text(if (isPaused) "Resume" else "Pause", maxLines = 1)
+                }
+              } else {
+                FilledTonalButton(
+                  onClick = {
                     haptics.confirm()
                     onReplay()
-                  }
-                },
-                enabled = recordedSteps.isNotEmpty() && !isRecording,
-                modifier = Modifier.weight(1f).testTag("replay_recording_button"),
-              ) {
-                if (isReplaying) {
-                  ContainedLoadingIndicator(modifier = Modifier.size(18.dp))
-                } else {
+                  },
+                  enabled = recordedSteps.isNotEmpty(),
+                  modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("replay_recording_button"),
+                ) {
                   Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                  Spacer(Modifier.width(6.dp))
+                  Text("Replay", maxLines = 1)
                 }
-                Spacer(Modifier.width(6.dp))
-                Text(if (isReplaying) "Stop" else "Execute")
+              }
+
+              if (isReplaying) {
+                Button(
+                  onClick = {
+                    haptics.click()
+                    onStopReplay()
+                  },
+                  colors =
+                    ButtonDefaults.buttonColors(
+                      containerColor = MaterialTheme.colorScheme.error,
+                      contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                  modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) {
+                  ContainedLoadingIndicator(modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(6.dp))
+                  Text("Stop", maxLines = 1)
+                }
               }
             }
 
@@ -301,18 +563,47 @@ fun ActionRecorderScreen(
               enter = expandVertically(spring()) + fadeIn(),
               exit = shrinkVertically() + fadeOut(),
             ) {
-              OutlinedButton(
-                onClick = {
-                  haptics.click()
-                  macroNameInput = "Recorded Flow (${recordedSteps.size} steps)"
-                  showSaveDialog = true
-                },
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                modifier = Modifier.fillMaxWidth().testTag("save_recording_macro_button"),
-              ) {
-                Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Save Recorded Sequence as Macro", maxLines = 1, overflow = TextOverflow.Ellipsis)
+              Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  FilledTonalButton(
+                    onClick = {
+                      haptics.click()
+                      onOpenStepEditor()
+                    },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("open_step_editor_button"),
+                  ) {
+                    Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Edit Steps", maxLines = 1)
+                  }
+                  FilledTonalButton(
+                    onClick = {
+                      haptics.click()
+                      onOpenRepeatRunner()
+                    },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("open_repeat_runner_shortcut"),
+                  ) {
+                    Icon(Icons.Filled.Repeat, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Repeat Run", maxLines = 1)
+                  }
+                }
+                OutlinedButton(
+                  onClick = {
+                    haptics.click()
+                    macroNameInput = "Recorded Flow (${recordedSteps.size} steps)"
+                    showSaveDialog = true
+                  },
+                  contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                  modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("save_recording_macro_button"),
+                ) {
+                  Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                  Spacer(Modifier.width(8.dp))
+                  Text("Save Recorded Sequence as Macro", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
               }
             }
           }
@@ -322,7 +613,7 @@ fun ActionRecorderScreen(
       // Interactive Touch & UI Capture Sandbox
       item(key = "capture_pad") {
         InteractiveCapturePad(
-          isRecording = isRecording,
+          isRecording = isRecording && !isPaused,
           isReplaying = isReplaying,
           playbackCursor = playbackCursor,
           sandboxText = sandboxText,
@@ -330,7 +621,7 @@ fun ActionRecorderScreen(
           screenH = screenH,
           onSandboxTextChange = { txt ->
             onSandboxTextChange(txt)
-            if (isRecording && txt.isNotBlank()) {
+            if (isRecording && !isPaused && txt.isNotBlank()) {
               onRecordInAppStep(
                 RecordedStepKind.INPUT_TEXT,
                 "Type '${txt.take(20)}'",
@@ -346,7 +637,7 @@ fun ActionRecorderScreen(
           onPadTap = { normX, normY, isLong ->
             val px = (normX * screenW).roundToInt()
             val py = (normY * screenH).roundToInt()
-            if (isRecording) {
+            if (isRecording && !isPaused) {
               haptics.confirm()
               onRecordInAppStep(
                 if (isLong) RecordedStepKind.LONG_PRESS else RecordedStepKind.TAP,
@@ -371,7 +662,7 @@ fun ActionRecorderScreen(
             val py1 = (sy * screenH).roundToInt()
             val px2 = (ex * screenW).roundToInt()
             val py2 = (ey * screenH).roundToInt()
-            if (isRecording) {
+            if (isRecording && !isPaused) {
               haptics.confirm()
               onRecordInAppStep(
                 RecordedStepKind.SWIPE,
@@ -392,7 +683,7 @@ fun ActionRecorderScreen(
             }
           },
           onQuickButtonClick = { label ->
-            if (isRecording) {
+            if (isRecording && !isPaused) {
               haptics.confirm()
               onRecordInAppStep(
                 RecordedStepKind.CLICK_TEXT,
@@ -423,11 +714,16 @@ fun ActionRecorderScreen(
 
       itemsIndexed(items = recordedSteps, key = { _, step -> step.id }) { index, step ->
         val isActivePlayback = playbackCursor?.stepIndex == index
+        val isFailed = replayFailure?.stepIndex == index
         val borderColor by
           animateColorAsState(
             targetValue =
-              if (isActivePlayback) MaterialTheme.colorScheme.tertiary
-              else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+              when {
+                isFailed -> MaterialTheme.colorScheme.error
+                isActivePlayback -> MaterialTheme.colorScheme.tertiary
+                !step.verified -> MaterialTheme.colorScheme.error.copy(alpha = 0.5f)
+                else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+              },
             label = "step_border",
           )
 
@@ -438,22 +734,46 @@ fun ActionRecorderScreen(
             RecordedStepKind.CLICK_TEXT -> Icons.Filled.PlayArrow
             RecordedStepKind.INPUT_TEXT -> Icons.Filled.Keyboard
             RecordedStepKind.APP_SWITCH -> Icons.Filled.Apps
+            RecordedStepKind.WAIT_FOR_ELEMENT -> Icons.Filled.HourglassTop
+            RecordedStepKind.FIXED_DELAY -> Icons.Filled.Timer
+            RecordedStepKind.PAUSE_FOR_USER -> Icons.Filled.PauseCircle
+            RecordedStepKind.SYSTEM_ACTION -> Icons.Filled.SettingsApplications
+            RecordedStepKind.CLEAR_APP_DATA -> Icons.Filled.CleaningServices
+            RecordedStepKind.IF_EXISTS_CLICK -> Icons.Filled.AdsClick
+            RecordedStepKind.AIRPLANE_MODE -> Icons.Filled.AirplanemodeActive
+            RecordedStepKind.WAIT_FOR_NETWORK -> Icons.Filled.Wifi
+            RecordedStepKind.WAIT_FOR_OTP -> Icons.Filled.Sms
+          }
+
+        val fieldType = step.resolvedFieldType
+        val showTypeChip =
+          step.kind == RecordedStepKind.INPUT_TEXT || fieldType != FieldType.UNKNOWN
+        val chipLabel =
+          when {
+            fieldType == FieldType.CUSTOM && step.customFieldName.isNotBlank() ->
+              step.customFieldName
+            fieldType != FieldType.UNKNOWN -> fieldType.chipLabel
+            else -> "Assign"
           }
 
         Surface(
           modifier =
             Modifier.fillMaxWidth()
-              .animateItem(placementSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)),
+              .animateItem(placementSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy))
+              .clickable { editingStep = step },
           shape = MaterialTheme.shapes.large,
           color =
-            if (isActivePlayback) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
-            else MaterialTheme.colorScheme.surfaceContainer,
-          border = BorderStroke(if (isActivePlayback) 2.dp else 1.dp, borderColor),
+            when {
+              isFailed -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+              isActivePlayback -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
+              else -> MaterialTheme.colorScheme.surfaceContainer
+            },
+          border = BorderStroke(if (isActivePlayback || isFailed) 2.dp else 1.dp, borderColor),
         ) {
           Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
             Icon(
               imageVector = stepIcon,
@@ -461,37 +781,61 @@ fun ActionRecorderScreen(
               tint =
                 if (isActivePlayback) MaterialTheme.colorScheme.tertiary
                 else pulseColors.actionAccent,
-              modifier = Modifier.size(22.dp),
+              modifier = Modifier.size(20.dp),
             )
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
               Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
               ) {
                 Text(
-                  "${index + 1}. ${step.label}",
+                  "${index + 1}. ${step.displayLabel}",
                   style = MaterialTheme.typography.titleSmall,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                   modifier = Modifier.weight(1f, fill = false),
                 )
-                if (index > 0 && step.delayBeforeMs > 0L) {
+                if (showTypeChip) {
                   Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    color =
+                      if (fieldType == FieldType.UNKNOWN)
+                        MaterialTheme.colorScheme.secondaryContainer
+                      else MaterialTheme.colorScheme.primaryContainer,
                   ) {
                     Text(
-                      text = "+${step.delayBeforeMs}ms",
-                      style = MaterialTheme.typography.labelSmall,
+                      text = chipLabel,
+                      style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                      color =
+                        if (fieldType == FieldType.UNKNOWN)
+                          MaterialTheme.colorScheme.onSecondaryContainer
+                        else MaterialTheme.colorScheme.onPrimaryContainer,
                       modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                   }
                 }
               }
               Text(
-                text = step.summary,
+                text = "${step.selectorSummary} · Wait ${step.timeoutMs / 1000}s",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            if (step.verified) {
+              Icon(
+                Icons.Filled.CheckCircle,
+                contentDescription = "Unique selector verified",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+              )
+            } else {
+              Icon(
+                Icons.Filled.ErrorOutline,
+                contentDescription = "Selector unverified — tap step to inspect",
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(18.dp),
               )
             }
             IconButton(
@@ -509,7 +853,239 @@ fun ActionRecorderScreen(
           }
         }
       }
+
+      item(key = "automation_terms_notice") {
+        Surface(
+          shape = MaterialTheme.shapes.medium,
+          color = MaterialTheme.colorScheme.surfaceContainerLow,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+          modifier = Modifier.fillMaxWidth().testTag("recorder_terms_notice"),
+        ) {
+          Text(
+            text = stringResource(R.string.automation_terms_notice),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(12.dp),
+          )
+        }
+      }
     }
+  }
+
+  // Target App Picker dialog when pressing Record
+  if (showAppPicker) {
+    var searchQuery by remember { mutableStateOf("") }
+    val launchableApps =
+      remember(context) {
+        val pm = context.packageManager
+        val intent =
+          Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+          }
+        pm.queryIntentActivities(intent, 0)
+          .mapNotNull { info ->
+            val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+            if (pkg == context.packageName) return@mapNotNull null
+            val label = info.loadLabel(pm)?.toString().orEmpty().ifBlank { pkg }
+            LaunchableAppInfo(packageName = pkg, label = label)
+          }
+          .distinctBy { it.packageName }
+          .sortedBy { it.label.lowercase() }
+      }
+    val filteredApps =
+      remember(launchableApps, searchQuery) {
+        if (searchQuery.isBlank()) launchableApps
+        else {
+          launchableApps.filter {
+            it.label.contains(searchQuery, ignoreCase = true) ||
+              it.packageName.contains(searchQuery, ignoreCase = true)
+          }
+        }
+      }
+
+    AlertDialog(
+      onDismissRequest = { showAppPicker = false },
+      title = { Text("Choose App to Record") },
+      text = {
+        Column(
+          modifier = Modifier.fillMaxWidth(),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          OutlinedButton(
+            onClick = {
+              showAppPicker = false
+              onStartRecording()
+            },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("record_in_app_pad_option"),
+          ) {
+            Icon(Icons.Filled.TouchApp, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Use In-App Capture Pad Only")
+          }
+          if (isAccessibilityConnected) {
+            OutlinedTextField(
+              value = searchQuery,
+              onValueChange = { searchQuery = it },
+              label = { Text("Search apps") },
+              leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth(),
+            )
+            if (filteredApps.isEmpty()) {
+              Text(
+                text = "No matching launchable apps found",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            } else {
+              LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                items(filteredApps, key = { it.packageName }) { app ->
+                  Surface(
+                    onClick = {
+                      showAppPicker = false
+                      onStartRecordingInApp(app.packageName)
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                  ) {
+                    Row(
+                      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                      Icon(
+                        Icons.Filled.Apps,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                      )
+                      Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                          app.label,
+                          style = MaterialTheme.typography.labelLarge,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                          app.packageName,
+                          style = MaterialTheme.typography.labelSmall,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          } else {
+            Text(
+              text = "Enable Accessibility Service above to launch and record external apps with the floating HUD.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      },
+      confirmButton = {},
+      dismissButton = {
+        TextButton(onClick = { showAppPicker = false }) { Text("Cancel") }
+      },
+    )
+  }
+
+  // Edit / Assign Field Type & Per-Step Timeout Dialog
+  val activeEdit = editingStep
+  if (activeEdit != null) {
+    var selectedType by remember(activeEdit.id) { mutableStateOf(activeEdit.resolvedFieldType) }
+    var customName by remember(activeEdit.id) { mutableStateOf(activeEdit.customFieldName) }
+    var fixedValue by remember(activeEdit.id) { mutableStateOf(activeEdit.fixedValue) }
+    var timeoutSecStr by
+      remember(activeEdit.id) { mutableStateOf((activeEdit.timeoutMs / 1000L).toString()) }
+
+    AlertDialog(
+      onDismissRequest = { editingStep = null },
+      title = { Text("Edit Recorded Step") },
+      text = {
+        Column(
+          modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Text(
+            text = activeEdit.displayLabel,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+          )
+          Text(
+            text = "Selector: ${activeEdit.selectorSummary}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          OutlinedTextField(
+            value = timeoutSecStr,
+            onValueChange = { timeoutSecStr = it },
+            label = { Text("Wait Timeout (seconds)") },
+            placeholder = { Text("8") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+          )
+          if (activeEdit.kind == RecordedStepKind.INPUT_TEXT || selectedType != FieldType.UNKNOWN) {
+            Text(
+              text = "Field Type",
+              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            )
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              FieldType.assignableTypes.forEach { ft ->
+                FilterChip(
+                  selected = selectedType == ft,
+                  onClick = { selectedType = ft },
+                  label = { Text(ft.chipLabel, style = MaterialTheme.typography.labelSmall) },
+                )
+              }
+            }
+            if (selectedType == FieldType.CUSTOM) {
+              OutlinedTextField(
+                value = customName,
+                onValueChange = { customName = it },
+                label = { Text("Custom Field Name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+              )
+            }
+            OutlinedTextField(
+              value = fixedValue,
+              onValueChange = { fixedValue = it },
+              label = { Text("Fixed Value (optional)") },
+              placeholder = { Text("Leave blank to match selected Profile") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth(),
+            )
+          }
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            val timeoutMs = ((timeoutSecStr.toLongOrNull() ?: 8L).coerceIn(1L, 60L)) * 1_000L
+            onUpdateStepTimeout(activeEdit.id, timeoutMs)
+            if (activeEdit.kind == RecordedStepKind.INPUT_TEXT || selectedType != FieldType.UNKNOWN) {
+              onAssignFieldType(activeEdit.id, selectedType, customName, fixedValue)
+            }
+            editingStep = null
+          }
+        ) {
+          Text("Apply")
+        }
+      },
+      dismissButton = { TextButton(onClick = { editingStep = null }) { Text("Cancel") } },
+    )
   }
 
   if (showSaveDialog) {
@@ -610,7 +1186,6 @@ private fun InteractiveCapturePad(
         )
       }
 
-      // Touch & Swipe surface
       val primaryColor = MaterialTheme.colorScheme.primary
       val secondaryColor = MaterialTheme.colorScheme.secondary
       val tertiaryColor = MaterialTheme.colorScheme.tertiary
@@ -731,20 +1306,19 @@ private fun InteractiveCapturePad(
         }
       }
 
-      // Interactive UI action buttons & input test bed
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         FilledTonalButton(
           onClick = { onQuickButtonClick("Confirm") },
-          modifier = Modifier.weight(1f),
+          modifier = Modifier.weight(1f).heightIn(min = 48.dp),
         ) {
           Text("Confirm")
         }
         FilledTonalButton(
           onClick = { onQuickButtonClick("Continue") },
-          modifier = Modifier.weight(1f),
+          modifier = Modifier.weight(1f).heightIn(min = 48.dp),
         ) {
           Text("Continue")
         }
