@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -192,8 +193,19 @@ fun NotificationBarSheet(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
             Column(modifier = Modifier.weight(1f)) {
-              Text(slot.label, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-              Text("Runs: ${slot.macroName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+              Text(
+                slot.label,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                "Runs: ${slot.macroName}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
             }
             PhysicsSwitch(checked = slot.isEnabled, onCheckedChange = { onToggleSlot(slot.id, it) })
             IconButton(
@@ -513,36 +525,58 @@ fun WidgetsSheet(
           color = MaterialTheme.colorScheme.surfaceContainer,
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
-          Row(
+          Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            Column(modifier = Modifier.weight(1f)) {
-              Text(tile.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-              Text(
-                text = "${tile.styleLabel} • ${tile.macroName}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-            IconButton(
-              onClick = {
-                haptics.confirm()
-                onTriggerTile(tile)
-                statusNote = "Launched widget tile \"${tile.title}\"."
-              }
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-              Icon(Icons.Filled.PlayArrow, contentDescription = "Launch ${tile.title}", tint = MaterialTheme.colorScheme.primary)
-            }
-            PhysicsSwitch(checked = tile.isEnabled, onCheckedChange = { onToggleTile(tile.id, it) })
-            IconButton(
-              onClick = {
-                haptics.reject()
-                onDeleteTile(tile.id)
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  tile.title,
+                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                  text = "${tile.styleLabel} • ${tile.macroName}",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
               }
+              PhysicsSwitch(checked = tile.isEnabled, onCheckedChange = { onToggleTile(tile.id, it) })
+            }
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete ${tile.title}", tint = MaterialTheme.colorScheme.error)
+              FilledTonalButton(
+                onClick = {
+                  haptics.confirm()
+                  onTriggerTile(tile)
+                  statusNote = "Launched widget tile \"${tile.title}\"."
+                },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.weight(1f),
+              ) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Launch Tile", maxLines = 1, overflow = TextOverflow.Ellipsis)
+              }
+              IconButton(
+                onClick = {
+                  haptics.reject()
+                  onDeleteTile(tile.id)
+                }
+              ) {
+                Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete ${tile.title}", tint = MaterialTheme.colorScheme.error)
+              }
             }
           }
         }

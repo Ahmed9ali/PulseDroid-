@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.ExecutionLog
@@ -147,11 +148,16 @@ fun LogsScreen(
               horizontalAlignment = Alignment.CenterHorizontally,
               verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              Text("No execution logs yet", style = MaterialTheme.typography.titleLarge)
+              Text(
+                "No execution logs yet",
+                style = MaterialTheme.typography.titleLarge,
+                textAlign = TextAlign.Center,
+              )
               Text(
                 "Run any macro or PulseScript to inspect trigger timing and action telemetry here.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
               )
             }
           }
@@ -191,11 +197,18 @@ fun LogsScreen(
               ) {
                 Icon(icon, contentDescription = log.status.name, tint = tint, modifier = Modifier.size(20.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                  Text(log.macroName, style = MaterialTheme.typography.titleSmall)
+                  Text(
+                    log.macroName,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
                   Text(
                     "${log.triggerSummary} • ${log.durationMs}ms",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                   )
                 }
                 Text(

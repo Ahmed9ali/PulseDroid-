@@ -318,14 +318,14 @@ fun <T> ExpressiveConnectedFilterGroup(
           border =
             if (!isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             else null,
-          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+          contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
           modifier = Modifier.weight(1f),
         ) {
           Text(
             text = labelProvider(item),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelMedium,
           )
         }
       }

@@ -281,14 +281,20 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
         Scaffold(
           contentWindowInsets = WindowInsets(0, 0, 0, 0),
           snackbarHost = {
+            val hasFabOnRoute =
+              currentDestination?.let { dest ->
+                dest.hasRoute<PulseRoute.MacroLibrary>() ||
+                  dest.hasRoute<PulseRoute.MyData>() ||
+                  dest.hasRoute<PulseRoute.DefaultDataDetail>() ||
+                  dest.hasRoute<PulseRoute.GroupWorkspaceDetail>() ||
+                  dest.hasRoute<PulseRoute.Scripts>()
+              } ?: false
             SnackbarHost(
               hostState = snackbarHostState,
               modifier =
-                Modifier.padding(
-                  bottom =
-                    if (currentDestination?.hasRoute<PulseRoute.MacroLibrary>() == true) 84.dp
-                    else 0.dp
-                ),
+                Modifier
+                  .then(if (!isTopTab || useRail) Modifier.navigationBarsPadding() else Modifier)
+                  .padding(bottom = if (hasFabOnRoute) 84.dp else 0.dp),
             )
           },
           bottomBar = {

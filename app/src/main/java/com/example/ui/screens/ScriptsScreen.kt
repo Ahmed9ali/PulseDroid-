@@ -217,6 +217,7 @@ fun ScriptsScreen(
                 verticalAlignment = Alignment.CenterVertically,
               ) {
                 Row(
+                  modifier = Modifier.weight(1f),
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -225,7 +226,12 @@ fun ScriptsScreen(
                     contentDescription = null,
                     tint = pulseColors.scriptAccent,
                   )
-                  Text("Script Workbench", style = MaterialTheme.typography.titleLarge)
+                  Text(
+                    text = "Script Workbench",
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
                 }
                 FilledTonalButton(
                   onClick = {
@@ -301,6 +307,7 @@ fun ScriptsScreen(
                         )
                     onRunScript(current)
                   },
+                  contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                   modifier = Modifier.weight(1f).testTag("run_script_button"),
                 ) {
                   if (consoleState.isRunning) {
@@ -309,7 +316,11 @@ fun ScriptsScreen(
                     Icon(Icons.Filled.PlayArrow, contentDescription = null)
                   }
                   Spacer(Modifier.width(6.dp))
-                  Text(if (consoleState.isRunning) "Executing..." else "Run Now")
+                  Text(
+                    if (consoleState.isRunning) "Executing..." else "Run Now",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
                 }
                 FilledTonalButton(
                   onClick = {
@@ -324,11 +335,12 @@ fun ScriptsScreen(
                     onSaveScript(saved)
                     editingScript = null
                   },
+                  contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                   modifier = Modifier.weight(1f).testTag("save_script_button"),
                 ) {
                   Icon(Icons.Filled.Save, contentDescription = null)
                   Spacer(Modifier.width(6.dp))
-                  Text("Save")
+                  Text("Save", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
               }
 
@@ -395,16 +407,25 @@ fun ScriptsScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
           ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-              Text(script.name, style = MaterialTheme.typography.titleMedium)
+              Text(
+                script.name,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
               Text(
                 script.description,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
               )
               Text(
                 "${script.lastStatus} • ${script.runCount} runs",
                 style = MaterialTheme.typography.labelSmall,
                 color = pulseColors.scriptAccent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
               )
             }
             Row {

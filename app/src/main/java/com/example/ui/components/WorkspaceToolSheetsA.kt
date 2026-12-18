@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -115,6 +116,7 @@ fun ActionBlockSheet(
                 onDismiss()
                 onOpenRecorder()
               },
+              contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
               modifier = Modifier.weight(1f).testTag("toolbar_recorder"),
             ) {
               Icon(Icons.Filled.FiberManualRecord, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -127,6 +129,7 @@ fun ActionBlockSheet(
                 onDismiss()
                 onOpenGestureStudio()
               },
+              contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
               modifier = Modifier.weight(1f).testTag("toolbar_gesture_studio"),
             ) {
               Icon(Icons.Filled.TouchApp, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -139,6 +142,7 @@ fun ActionBlockSheet(
                 onDismiss()
                 onOpenScripts()
               },
+              contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
               modifier = Modifier.weight(1f).testTag("toolbar_scripts"),
             ) {
               Icon(Icons.Filled.Code, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -310,11 +314,12 @@ fun ImportExportSheet(
                 haptics.confirm()
                 saveFileLauncher.launch("pulsedroid-macros-backup.json")
               },
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
               modifier = Modifier.weight(1f),
             ) {
               Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(Modifier.width(6.dp))
-              Text("Save .JSON")
+              Text("Save .JSON", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             FilledTonalButton(
               onClick = {
@@ -323,11 +328,12 @@ fun ImportExportSheet(
                 clipboard.setText(AnnotatedString(text))
                 statusNote = "Copied JSON backup to clipboard."
               },
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
               modifier = Modifier.weight(1f),
             ) {
               Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(Modifier.width(6.dp))
-              Text("Copy JSON")
+              Text("Copy JSON", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
           }
           OutlinedButton(
@@ -386,11 +392,12 @@ fun ImportExportSheet(
                 haptics.click()
                 openFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
               },
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
               modifier = Modifier.weight(1f),
             ) {
               Icon(Icons.Filled.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(Modifier.width(6.dp))
-              Text("Pick File")
+              Text("Pick File", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Button(
               enabled = importInput.isNotBlank(),
@@ -403,9 +410,10 @@ fun ImportExportSheet(
                   statusNote = "Invalid or empty macro JSON."
                 }
               },
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
               modifier = Modifier.weight(1f),
             ) {
-              Text("Import JSON")
+              Text("Import JSON", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
           }
         }
@@ -617,7 +625,12 @@ fun StopWatchesSheet(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
             Column(modifier = Modifier.weight(1f)) {
-              Text(sw.name, style = MaterialTheme.typography.titleSmall)
+              Text(
+                sw.name,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
               Text(
                 text = formatted,
                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),

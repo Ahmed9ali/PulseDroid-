@@ -10,6 +10,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +27,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -107,6 +112,7 @@ fun MyDataScreen(
 
   var showMoreMenu by remember { mutableStateOf(false) }
   var fabExpanded by rememberSaveable { mutableStateOf(false) }
+  BackHandler(enabled = fabExpanded) { fabExpanded = false }
   var showCreateDefaultDialog by rememberSaveable { mutableStateOf(false) }
   var defaultNameDraft by rememberSaveable { mutableStateOf("") }
   var showCreateGroupDialog by rememberSaveable { mutableStateOf(false) }
@@ -274,114 +280,133 @@ fun MyDataScreen(
       }
     },
   ) { innerPadding ->
-    if (defaultProfiles.isEmpty() && groupWorkspaces.isEmpty()) {
-      Box(
-        modifier =
-          Modifier.fillMaxSize()
-            .padding(innerPadding)
-            .padding(horizontal = 24.dp)
-            .testTag("my_data_empty_state"),
-        contentAlignment = Alignment.Center,
-      ) {
-        Surface(
-          shape = RoundedCornerShape(22.dp),
-          color = MaterialTheme.colorScheme.surfaceContainer,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    Box(modifier = Modifier.fillMaxSize()) {
+      if (defaultProfiles.isEmpty() && groupWorkspaces.isEmpty()) {
+        Box(
+          modifier =
+            Modifier.fillMaxSize()
+              .padding(innerPadding)
+              .padding(horizontal = 24.dp)
+              .testTag("my_data_empty_state"),
+          contentAlignment = Alignment.Center,
         ) {
-          Column(
-            modifier = Modifier.fillMaxWidth().padding(28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+          Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
           ) {
-            Surface(
-              shape = RoundedCornerShape(16.dp),
-              color = MaterialTheme.colorScheme.primaryContainer,
-              modifier = Modifier.size(56.dp),
+            Column(
+              modifier = Modifier.fillMaxWidth().padding(28.dp),
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-              Icon(
-                imageVector = Icons.Filled.Dataset,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(14.dp),
+              Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(56.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Dataset,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.padding(14.dp),
+                )
+              }
+              Text(
+                text = "No data sets yet",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                textAlign = TextAlign.Center,
+              )
+              Text(
+                text =
+                  "Tap the + button below to create Default Data profiles or Group Data collections for your macros.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
               )
             }
-            Text(
-              text = "No data sets yet",
-              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-              textAlign = TextAlign.Center,
-            )
-            Text(
-              text =
-                "Tap the + button below to create Default Data profiles or Group Data collections for your macros.",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              textAlign = TextAlign.Center,
-            )
+          }
+        }
+      } else {
+        LazyColumn(
+          modifier = Modifier.fillMaxSize().padding(innerPadding),
+          contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 104.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          if (defaultProfiles.isNotEmpty()) {
+            item(key = "default_header") {
+              Text(
+                text = "Default Data (${defaultProfiles.size})",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+              )
+            }
+            items(items = defaultProfiles, key = { "dp_${it.id}" }) { profile ->
+              MyDataItemCard(
+                title = profile.name,
+                subtitle =
+                  if (profile.fields.isEmpty()) "Empty • Tap to generate or add fields"
+                  else "${profile.fields.size} fields configured",
+                badge = "Default Data",
+                icon = Icons.Filled.Badge,
+                onClick = { onOpenDefaultProfile(profile.id) },
+                onRename = {
+                  renameTarget = true to (profile.id to profile.name)
+                  renameDraft = profile.name
+                },
+                onDelete = { onDeleteDefaultProfile(profile.id) },
+                modifier = Modifier.testTag("default_profile_card_${profile.id}"),
+              )
+            }
+          }
+
+          if (groupWorkspaces.isNotEmpty()) {
+            item(key = "group_header") {
+              Text(
+                text = "Group Data (${groupWorkspaces.size})",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp),
+              )
+            }
+            items(items = groupWorkspaces, key = { "gw_${it.id}" }) { workspace ->
+              val totalEntries = workspace.groups.sumOf { it.entries.size }
+              MyDataItemCard(
+                title = workspace.name,
+                subtitle =
+                  if (workspace.groups.isEmpty()) "No groups yet • Tap to open"
+                  else "${workspace.groups.size} group(s) • $totalEntries item(s)",
+                badge = "Group Data",
+                icon = Icons.Filled.Groups,
+                onClick = { onOpenGroupWorkspace(workspace.id) },
+                onRename = {
+                  renameTarget = false to (workspace.id to workspace.name)
+                  renameDraft = workspace.name
+                },
+                onDelete = { onDeleteGroupWorkspace(workspace.id) },
+                modifier = Modifier.testTag("group_workspace_card_${workspace.id}"),
+              )
+            }
           }
         }
       }
-    } else {
-      LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(innerPadding),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 104.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
-        if (defaultProfiles.isNotEmpty()) {
-          item(key = "default_header") {
-            Text(
-              text = "Default Data (${defaultProfiles.size})",
-              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.padding(horizontal = 4.dp),
-            )
-          }
-          items(items = defaultProfiles, key = { "dp_${it.id}" }) { profile ->
-            MyDataItemCard(
-              title = profile.name,
-              subtitle =
-                if (profile.fields.isEmpty()) "Empty • Tap to generate or add fields"
-                else "${profile.fields.size} fields configured",
-              badge = "Default Data",
-              icon = Icons.Filled.Badge,
-              onClick = { onOpenDefaultProfile(profile.id) },
-              onRename = {
-                renameTarget = true to (profile.id to profile.name)
-                renameDraft = profile.name
-              },
-              onDelete = { onDeleteDefaultProfile(profile.id) },
-              modifier = Modifier.testTag("default_profile_card_${profile.id}"),
-            )
-          }
-        }
 
-        if (groupWorkspaces.isNotEmpty()) {
-          item(key = "group_header") {
-            Text(
-              text = "Group Data (${groupWorkspaces.size})",
-              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp),
-            )
-          }
-          items(items = groupWorkspaces, key = { "gw_${it.id}" }) { workspace ->
-            val totalEntries = workspace.groups.sumOf { it.entries.size }
-            MyDataItemCard(
-              title = workspace.name,
-              subtitle =
-                if (workspace.groups.isEmpty()) "No groups yet • Tap to open"
-                else "${workspace.groups.size} group(s) • $totalEntries item(s)",
-              badge = "Group Data",
-              icon = Icons.Filled.Groups,
-              onClick = { onOpenGroupWorkspace(workspace.id) },
-              onRename = {
-                renameTarget = false to (workspace.id to workspace.name)
-                renameDraft = workspace.name
-              },
-              onDelete = { onDeleteGroupWorkspace(workspace.id) },
-              modifier = Modifier.testTag("group_workspace_card_${workspace.id}"),
-            )
-          }
-        }
+      AnimatedVisibility(
+        visible = fabExpanded,
+        enter = fadeIn(),
+        exit = fadeOut(),
+      ) {
+        Box(
+          modifier =
+            Modifier.fillMaxSize()
+              .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.34f))
+              .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = { fabExpanded = false },
+              )
+        )
       }
     }
   }
@@ -392,7 +417,10 @@ fun MyDataScreen(
       modifier = Modifier.testTag("create_default_data_dialog"),
       title = { Text("New Default Data") },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
           Text(
             text = "Enter a name for this default data profile.",
             style = MaterialTheme.typography.bodySmall,
@@ -434,7 +462,10 @@ fun MyDataScreen(
       modifier = Modifier.testTag("create_group_workspace_dialog"),
       title = { Text("New Group Data") },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
           Text(
             text = "Enter a name for your group data workspace.",
             style = MaterialTheme.typography.bodySmall,
@@ -507,7 +538,10 @@ fun MyDataScreen(
       onDismissRequest = { showImportDialog = false },
       title = { Text("Import My Data") },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
           FilledTonalButton(
             onClick = { importFileLauncher.launch(arrayOf("application/json", "text/*")) },
             modifier = Modifier.fillMaxWidth(),
@@ -548,7 +582,10 @@ fun MyDataScreen(
       onDismissRequest = { showExportDialog = false },
       title = { Text("Export My Data") },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
           Text(
             text =
               "Export ${defaultProfiles.size} default profile(s) and ${groupWorkspaces.size} group collection(s).",

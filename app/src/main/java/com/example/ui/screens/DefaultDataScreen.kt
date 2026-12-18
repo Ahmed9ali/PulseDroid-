@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -116,7 +118,7 @@ fun DefaultDataScreen(
               modifier = Modifier.size(16.dp),
             )
             Spacer(Modifier.width(6.dp))
-            Text("Generate")
+            Text("Generate", maxLines = 1, overflow = TextOverflow.Ellipsis)
           }
         },
       )
@@ -225,26 +227,24 @@ fun DefaultDataScreen(
             color = MaterialTheme.colorScheme.surfaceContainer,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
           ) {
-            Row(
-              modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Column(
+              modifier =
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 14.dp),
+              verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-              Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
                 Text(
                   text = field.label,
-                  style = MaterialTheme.typography.labelMedium,
+                  style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                   color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                  text = field.value,
-                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
-                  color = MaterialTheme.colorScheme.onSurface,
-                  maxLines = 2,
+                  maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f),
                 )
-              }
-              Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                   onClick = {
                     haptics.click()
@@ -287,6 +287,14 @@ fun DefaultDataScreen(
                   )
                 }
               }
+              Text(
+                text = field.value,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().padding(end = 10.dp),
+              )
             }
           }
         }
@@ -299,7 +307,10 @@ fun DefaultDataScreen(
       onDismissRequest = { showFieldDialog = false },
       title = { Text(if (editingField == null) "Add Field" else "Edit Field") },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
           OutlinedTextField(
             value = fieldLabelDraft,
             onValueChange = { fieldLabelDraft = it },

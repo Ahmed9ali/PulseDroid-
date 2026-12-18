@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,6 +54,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.ui.components.ExpressiveConnectedFilterGroup
@@ -321,11 +323,12 @@ fun GesturePickerScreen(
               onTestTap(realStartX.toFloat(), realStartY.toFloat(), dur)
             }
           },
+          contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
           modifier = Modifier.weight(1f).testTag("test_gesture_button"),
         ) {
           Icon(Icons.Filled.PlayArrow, contentDescription = null)
           Spacer(Modifier.width(6.dp))
-          Text("Test Live")
+          Text("Test Live", maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
 
         Button(
@@ -360,11 +363,16 @@ fun GesturePickerScreen(
               }
             onApplyToMacro(result)
           },
+          contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
           modifier = Modifier.weight(1f).testTag("apply_gesture_button"),
         ) {
           Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.width(6.dp))
-          Text(if (showApplyToMacro) "Use in Macro" else "Create Tap Macro")
+          Text(
+            if (showApplyToMacro) "Use in Macro" else "Create Tap Macro",
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
         }
       }
     }

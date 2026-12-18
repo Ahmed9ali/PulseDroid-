@@ -364,7 +364,7 @@ fun MacroEditorScreen(
                 modifier = Modifier.fillMaxWidth().testTag("macro_name_input"),
                 decorationBox = { innerTextField ->
                   Box(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 6.dp),
                     contentAlignment = Alignment.CenterStart,
                   ) {
                     if (name.isEmpty()) {
@@ -946,7 +946,10 @@ fun MacroEditorScreen(
       onDismissRequest = { helpDialogInfo = null },
       title = { Text("${info.sectionLabel} Help") },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
           Text(
             text = info.title,
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -977,7 +980,10 @@ fun MacroEditorScreen(
       onDismissRequest = { showCategoryDialog = false },
       title = { Text("Macro Category") },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
           Text(
             text = "Choose how this macro is grouped in your library.",
             style = MaterialTheme.typography.bodySmall,
@@ -1657,7 +1663,7 @@ private fun SubordinateActionRow(
         .fillMaxWidth()
         .heightIn(min = 52.dp)
         .clickable(onClick = onClick)
-        .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp)
+        .padding(start = 16.dp, end = if (total > 1) 6.dp else 16.dp, top = 10.dp, bottom = 10.dp)
         .alpha(if (action.isEnabled) 1f else 0.55f),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1686,15 +1692,17 @@ private fun SubordinateActionRow(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      if (index > 0) {
-        IconButton(onClick = onMoveUp) {
-          Icon(Icons.Filled.ArrowUpward, contentDescription = "Move up")
+    if (total > 1) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        if (index > 0) {
+          IconButton(onClick = onMoveUp) {
+            Icon(Icons.Filled.ArrowUpward, contentDescription = "Move up")
+          }
         }
-      }
-      if (index < total - 1) {
-        IconButton(onClick = onMoveDown) {
-          Icon(Icons.Filled.ArrowDownward, contentDescription = "Move down")
+        if (index < total - 1) {
+          IconButton(onClick = onMoveDown) {
+            Icon(Icons.Filled.ArrowDownward, contentDescription = "Move down")
+          }
         }
       }
     }
@@ -1733,7 +1741,7 @@ private fun SubordinateOptionsDialog(
     },
     text = {
       Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(4.dp),
       ) {
         SubordinateDialogOptionRow(
@@ -1873,7 +1881,10 @@ private fun TriggerConfigDialog(
     onDismissRequest = onDismiss,
     title = { Text(type.title) },
     text = {
-      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
         Text(type.subtitle, style = MaterialTheme.typography.bodyMedium)
         when (type) {
           TriggerType.BATTERY_LEVEL -> {
@@ -1886,12 +1897,20 @@ private fun TriggerConfigDialog(
               },
               valueRange = 5f..95f,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              OutlinedButton(onClick = { boolOption = false }) {
-                Text(if (!boolOption) "• Below" else "Below")
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              OutlinedButton(
+                onClick = { boolOption = false },
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+              ) {
+                Text(if (!boolOption) "• Below" else "Below", maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
-              OutlinedButton(onClick = { boolOption = true }) {
-                Text(if (boolOption) "• Above" else "Above")
+              OutlinedButton(
+                onClick = { boolOption = true },
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+              ) {
+                Text(if (boolOption) "• Above" else "Above", maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
             }
           }
@@ -1911,12 +1930,28 @@ private fun TriggerConfigDialog(
           TriggerType.WIFI_STATE,
           TriggerType.SCREEN_STATE,
           TriggerType.HEADSET_PLUG -> {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              OutlinedButton(onClick = { boolOption = true }) {
-                Text(if (boolOption) "• Connected / On" else "Connected / On")
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              OutlinedButton(
+                onClick = { boolOption = true },
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+              ) {
+                Text(
+                  if (boolOption) "• Connected / On" else "Connected / On",
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
               }
-              OutlinedButton(onClick = { boolOption = false }) {
-                Text(if (!boolOption) "• Disconnected / Off" else "Disconnected / Off")
+              OutlinedButton(
+                onClick = { boolOption = false },
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+              ) {
+                Text(
+                  if (!boolOption) "• Disconnected / Off" else "Disconnected / Off",
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
               }
             }
           }
@@ -1927,6 +1962,7 @@ private fun TriggerConfigDialog(
               label = { Text("App Package Filter") },
               placeholder = { Text("com.android.chrome") },
               singleLine = true,
+              modifier = Modifier.fillMaxWidth(),
             )
           }
           TriggerType.NOTIFICATION_RECEIVED -> {
@@ -1936,6 +1972,7 @@ private fun TriggerConfigDialog(
               label = { Text("Keyword Filter (optional)") },
               placeholder = { Text("OTP, Alert, Urgent") },
               singleLine = true,
+              modifier = Modifier.fillMaxWidth(),
             )
           }
           TriggerType.SHAKE_DEVICE, TriggerType.MANUAL_QUICK -> Unit
@@ -2091,16 +2128,33 @@ private fun ActionConfigDialog(
                 label = { Text("Stream (MEDIA, RING, ALARM)") },
                 placeholder = { Text("MEDIA") },
                 singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
               )
             }
           }
           ActionType.SET_AUTO_ROTATE, ActionType.SET_DND_MODE, ActionType.TOGGLE_FLASHLIGHT -> {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              OutlinedButton(onClick = { boolOption = true }) {
-                Text(if (boolOption) "• Enable / On" else "Enable / On")
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              OutlinedButton(
+                onClick = { boolOption = true },
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+              ) {
+                Text(
+                  if (boolOption) "• Enable / On" else "Enable / On",
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
               }
-              OutlinedButton(onClick = { boolOption = false }) {
-                Text(if (!boolOption) "• Disable / Off" else "Disable / Off")
+              OutlinedButton(
+                onClick = { boolOption = false },
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+              ) {
+                Text(
+                  if (!boolOption) "• Disable / Off" else "Disable / Off",
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
               }
             }
           }
@@ -2169,6 +2223,7 @@ private fun ActionConfigDialog(
               label = { Text("Button or Node Text") },
               placeholder = { Text("Skip, Continue, Allow") },
               singleLine = true,
+              modifier = Modifier.fillMaxWidth(),
             )
           }
           ActionType.INPUT_TEXT -> {
@@ -2177,6 +2232,7 @@ private fun ActionConfigDialog(
               onValueChange = { textA = it },
               label = { Text("Text to Auto-Type") },
               singleLine = false,
+              modifier = Modifier.fillMaxWidth(),
             )
           }
           ActionType.WAIT_DELAY -> {
@@ -2210,12 +2266,14 @@ private fun ActionConfigDialog(
               label = { Text("Title") },
               placeholder = { Text("PulseMacro Alert") },
               singleLine = true,
+              modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
               value = textB,
               onValueChange = { textB = it },
               label = { Text("Message") },
               placeholder = { Text("Automation executed successfully") },
+              modifier = Modifier.fillMaxWidth(),
             )
           }
           ActionType.LAUNCH_APP -> {
@@ -2225,6 +2283,7 @@ private fun ActionConfigDialog(
               label = { Text("Package Name") },
               placeholder = { Text("com.android.settings") },
               singleLine = true,
+              modifier = Modifier.fillMaxWidth(),
             )
           }
           ActionType.HTTP_WEBHOOK -> {
@@ -2234,6 +2293,7 @@ private fun ActionConfigDialog(
               label = { Text("HTTPS Endpoint URL") },
               placeholder = { Text("https://httpbin.org/uuid") },
               singleLine = true,
+              modifier = Modifier.fillMaxWidth(),
             )
           }
           ActionType.RUN_CUSTOM_SCRIPT -> {
@@ -2248,6 +2308,7 @@ private fun ActionConfigDialog(
                 Text(
                   if (selectedScript?.id == script.id) "✓ ${script.name}" else script.name,
                   maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
                 )
               }
             }
@@ -2257,6 +2318,7 @@ private fun ActionConfigDialog(
               label = { Text("PulseScript Code") },
               minLines = 3,
               maxLines = 5,
+              modifier = Modifier.fillMaxWidth(),
             )
           }
           ActionType.GLOBAL_BACK, ActionType.GLOBAL_HOME, ActionType.OPEN_QUICK_SETTINGS -> Unit
@@ -2421,7 +2483,10 @@ private fun ConstraintConfigDialog(
     onDismissRequest = onDismiss,
     title = { Text(type.title) },
     text = {
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
         Text(type.subtitle, style = MaterialTheme.typography.bodyMedium)
         when (type) {
           ConstraintType.BATTERY_ABOVE -> {

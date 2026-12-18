@@ -9,14 +9,18 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -185,7 +189,7 @@ fun MacrosScreen(
       item(key = "home_primary_cards") {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
           // Height of a 3-column card slot so the horizontal Add Macro card spans the exact 3-card row footprint.
-          val threeCardRowHeight = ((maxWidth - 20.dp) / 3f).coerceIn(104.dp, 136.dp)
+          val threeCardRowHeight = ((maxWidth - 20.dp) / 3f).coerceIn(118.dp, 144.dp)
           val dataSetsCount =
             workspaceTools.defaultDataProfiles.size + workspaceTools.groupDataWorkspaces.size
 
@@ -200,48 +204,53 @@ fun MacrosScreen(
               },
               modifier =
                 Modifier.fillMaxWidth()
-                  .height(threeCardRowHeight)
+                  .heightIn(min = threeCardRowHeight)
                   .testTag("home_add_macro_card"),
               shape = RoundedCornerShape(22.dp),
               color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
               border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
               tonalElevation = 1.dp,
             ) {
-              Column(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
+              Box(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                contentAlignment = Alignment.Center,
               ) {
-                Surface(
-                  shape = RoundedCornerShape(15.dp),
-                  color = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.size(40.dp),
+                Column(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  verticalArrangement = Arrangement.Center,
                 ) {
-                  Icon(
-                    imageVector = Icons.Filled.Add,
-                    contentDescription = "Add Macro",
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.padding(8.dp),
+                  Surface(
+                    shape = RoundedCornerShape(15.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(40.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Filled.Add,
+                      contentDescription = "Add Macro",
+                      tint = MaterialTheme.colorScheme.onPrimary,
+                      modifier = Modifier.padding(8.dp),
+                    )
+                  }
+                  Spacer(Modifier.height(8.dp))
+                  Text(
+                    text = "Add Macro",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                  )
+                  Text(
+                    text = if (macroCount == 1) "1 macro saved" else "$macroCount macros saved",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
                   )
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                  text = "Add Macro",
-                  style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                  color = MaterialTheme.colorScheme.onSurface,
-                  textAlign = TextAlign.Center,
-                )
-                Text(
-                  text = if (macroCount == 1) "1 macro saved" else "$macroCount macros saved",
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  textAlign = TextAlign.Center,
-                )
               }
             }
 
             Row(
-              modifier = Modifier.fillMaxWidth(),
+              modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
               horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
               HomeSecondaryCard(
@@ -257,7 +266,7 @@ fun MacrosScreen(
                   haptics.click()
                   onOpenTool(DashboardTool.MY_DATA)
                 },
-                modifier = Modifier.weight(1f).testTag("home_my_data_card"),
+                modifier = Modifier.weight(1f).fillMaxHeight().testTag("home_my_data_card"),
               )
               HomeSecondaryCard(
                 title = "My Scripts",
@@ -269,7 +278,7 @@ fun MacrosScreen(
                   haptics.click()
                   onOpenTool(DashboardTool.MY_SCRIPTS)
                 },
-                modifier = Modifier.weight(1f).testTag("home_my_scripts_card"),
+                modifier = Modifier.weight(1f).fillMaxHeight().testTag("home_my_scripts_card"),
               )
             }
           }
@@ -291,47 +300,52 @@ private fun HomeSecondaryCard(
 ) {
   Surface(
     onClick = onClick,
-    modifier = modifier.height(132.dp),
+    modifier = modifier.heightIn(min = 132.dp),
     shape = RoundedCornerShape(22.dp),
     color = MaterialTheme.colorScheme.surfaceContainer,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     tonalElevation = 1.dp,
   ) {
-    Column(
+    Box(
       modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 14.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.Center,
+      contentAlignment = Alignment.Center,
     ) {
-      Surface(
-        shape = RoundedCornerShape(15.dp),
-        color = iconContainer,
-        modifier = Modifier.size(42.dp),
+      Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
       ) {
-        Icon(
-          imageVector = icon,
-          contentDescription = title,
-          tint = iconTint,
-          modifier = Modifier.padding(9.dp),
+        Surface(
+          shape = RoundedCornerShape(15.dp),
+          color = iconContainer,
+          modifier = Modifier.size(42.dp),
+        ) {
+          Icon(
+            imageVector = icon,
+            contentDescription = title,
+            tint = iconTint,
+            modifier = Modifier.padding(9.dp),
+          )
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+          text = title,
+          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+          color = MaterialTheme.colorScheme.onSurface,
+          textAlign = TextAlign.Center,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+          text = subtitle,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          textAlign = TextAlign.Center,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
         )
       }
-      Spacer(Modifier.height(10.dp))
-      Text(
-        text = title,
-        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-        color = MaterialTheme.colorScheme.onSurface,
-        textAlign = TextAlign.Center,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-      Spacer(Modifier.height(2.dp))
-      Text(
-        text = subtitle,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
     }
   }
 }

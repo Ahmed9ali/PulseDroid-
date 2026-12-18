@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
@@ -283,7 +285,10 @@ fun GroupWorkspaceScreen(
       modifier = Modifier.testTag("create_group_dialog"),
       title = { Text("Create Group") },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
           Text(
             text = "Name this group (e.g., Phone Number) and save.",
             style = MaterialTheme.typography.bodySmall,
@@ -509,11 +514,12 @@ fun GroupEntriesDetailScreen(
             showUploadDialog = true
           },
           shape = RoundedCornerShape(16.dp),
+          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
           modifier = Modifier.weight(1f).testTag("group_upload_button"),
         ) {
           Icon(Icons.Filled.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.width(6.dp))
-          Text("Upload")
+          Text("Upload", maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Button(
           onClick = {
@@ -523,11 +529,12 @@ fun GroupEntriesDetailScreen(
             showManualDialog = true
           },
           shape = RoundedCornerShape(16.dp),
+          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
           modifier = Modifier.weight(1f).testTag("group_manual_add_button"),
         ) {
           Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(Modifier.width(6.dp))
-          Text("Manual Type")
+          Text("Manual Type", maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
       }
 
@@ -590,40 +597,29 @@ fun GroupEntriesDetailScreen(
               color = MaterialTheme.colorScheme.surfaceContainer,
               border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
-              Row(
+              Column(
                 modifier =
-                  Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
               ) {
-                Column(
-                  modifier = Modifier.weight(1f),
-                  verticalArrangement = Arrangement.spacedBy(2.dp),
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                   Text(
-                    text = "#${index + 1}" + if (entry.label.isNotBlank()) " • ${entry.label}" else "",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    text =
+                      "#${index + 1}" +
+                        (if (entry.label.isNotBlank()) " • ${entry.label}" else "") +
+                        (if (!entry.isEnabled) " • Disabled" else ""),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color =
+                      if (entry.isEnabled) MaterialTheme.colorScheme.primary
+                      else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                   )
-                  Text(
-                    text = entry.value,
-                    style =
-                      MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.Medium,
-                        textDecoration =
-                          if (entry.isEnabled) TextDecoration.None else TextDecoration.LineThrough,
-                      ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                  )
-                  if (!entry.isEnabled) {
-                    Text(
-                      text = "Disabled",
-                      style = MaterialTheme.typography.labelSmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                  }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
                   IconButton(
                     onClick = {
                       haptics.click()
@@ -727,6 +723,19 @@ fun GroupEntriesDetailScreen(
                     }
                   }
                 }
+                Text(
+                  text = entry.value,
+                  style =
+                    MaterialTheme.typography.bodyLarge.copy(
+                      fontWeight = FontWeight.Medium,
+                      textDecoration =
+                        if (entry.isEnabled) TextDecoration.None else TextDecoration.LineThrough,
+                    ),
+                  color = MaterialTheme.colorScheme.onSurface,
+                  maxLines = 3,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.fillMaxWidth().padding(end = 10.dp),
+                )
               }
             }
           }
@@ -741,7 +750,10 @@ fun GroupEntriesDetailScreen(
       modifier = Modifier.testTag("manual_entry_dialog"),
       title = { Text("Add to ${group?.name ?: "Group"}") },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
           OutlinedTextField(
             value = manualValueDraft,
             onValueChange = { manualValueDraft = it },
@@ -790,7 +802,10 @@ fun GroupEntriesDetailScreen(
       onDismissRequest = { showUploadDialog = false },
       title = { Text("Upload to ${group?.name ?: "Group"}") },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
           FilledTonalButton(
             onClick = { uploadFileLauncher.launch(arrayOf("text/*", "text/csv", "text/plain")) },
             modifier = Modifier.fillMaxWidth(),
@@ -837,7 +852,10 @@ fun GroupEntriesDetailScreen(
       onDismissRequest = { editingEntry = null },
       title = { Text("Edit Entry") },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
           OutlinedTextField(
             value = editValueDraft,
             onValueChange = { editValueDraft = it },

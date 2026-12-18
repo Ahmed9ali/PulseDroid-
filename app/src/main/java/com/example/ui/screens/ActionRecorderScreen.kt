@@ -28,7 +28,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Apps
@@ -305,11 +307,12 @@ fun ActionRecorderScreen(
                   macroNameInput = "Recorded Flow (${recordedSteps.size} steps)"
                   showSaveDialog = true
                 },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 modifier = Modifier.fillMaxWidth().testTag("save_recording_macro_button"),
               ) {
                 Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Save Recorded Sequence as Macro")
+                Text("Save Recorded Sequence as Macro", maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
             }
           }
@@ -465,7 +468,13 @@ fun ActionRecorderScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
-                Text("${index + 1}. ${step.label}", style = MaterialTheme.typography.titleSmall)
+                Text(
+                  "${index + 1}. ${step.label}",
+                  style = MaterialTheme.typography.titleSmall,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f, fill = false),
+                )
                 if (index > 0 && step.delayBeforeMs > 0L) {
                   Surface(
                     shape = RoundedCornerShape(8.dp),
@@ -508,13 +517,15 @@ fun ActionRecorderScreen(
       onDismissRequest = { showSaveDialog = false },
       title = { Text("Save Recorded Macro") },
       text = {
-        OutlinedTextField(
-          value = macroNameInput,
-          onValueChange = { macroNameInput = it },
-          label = { Text("Macro Name") },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth(),
-        )
+        Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+          OutlinedTextField(
+            value = macroNameInput,
+            onValueChange = { macroNameInput = it },
+            label = { Text("Macro Name") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+          )
+        }
       },
       confirmButton = {
         Button(
@@ -582,10 +593,16 @@ private fun InteractiveCapturePad(
     ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Text("Live Action Capture Pad", style = MaterialTheme.typography.titleMedium)
+        Text(
+          "Live Action Capture Pad",
+          style = MaterialTheme.typography.titleMedium,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f),
+        )
         Text(
           text = if (isRecording) "REC • Touch or type" else "Press Record above",
           style = MaterialTheme.typography.labelSmall,

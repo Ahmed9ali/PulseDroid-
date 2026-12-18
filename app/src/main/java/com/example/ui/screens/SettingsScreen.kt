@@ -478,6 +478,7 @@ private fun AppearanceSheet(
       modifier =
         Modifier.fillMaxWidth()
           .navigationBarsPadding()
+          .verticalScroll(rememberScrollState())
           .padding(horizontal = 20.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -619,6 +620,8 @@ private fun StatusBadge(
     Text(
       text = if (isGranted) activeText else pendingText,
       style = MaterialTheme.typography.labelMedium,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
       color =
         if (isGranted) MaterialTheme.colorScheme.onPrimaryContainer
         else MaterialTheme.colorScheme.onSurfaceVariant,

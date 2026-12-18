@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -80,6 +81,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -194,30 +196,38 @@ fun TemplatesScreen(
             ),
           actions = {
             Box {
-              IconButton(
+              Surface(
                 onClick = {
                   haptics.click()
                   showListDropdown = true
                 },
-                modifier = Modifier.testTag("templates_list_dropdown"),
+                shape = CircleShape,
+                color = Color.Transparent,
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("templates_list_dropdown"),
               ) {
-                BadgedBox(
-                  badge = {
-                    if (selectedCategory != MacroCategory.ALL || onlyMyUploads) {
-                      Badge(containerColor = MaterialTheme.colorScheme.primary)
-                    }
-                  }
+                Box(
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                  contentAlignment = Alignment.Center,
                 ) {
-                  Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                      imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
-                      contentDescription = "Template list filter",
-                    )
-                    Icon(
-                      imageVector = Icons.Filled.ArrowDropDown,
-                      contentDescription = null,
-                      modifier = Modifier.size(16.dp),
-                    )
+                  BadgedBox(
+                    badge = {
+                      if (selectedCategory != MacroCategory.ALL || onlyMyUploads) {
+                        Badge(containerColor = MaterialTheme.colorScheme.primary)
+                      }
+                    }
+                  ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                      Icon(
+                        imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
+                        contentDescription = "Template list filter",
+                        modifier = Modifier.size(22.dp),
+                      )
+                      Icon(
+                        imageVector = Icons.Filled.ArrowDropDown,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                      )
+                    }
                   }
                 }
               }
@@ -616,31 +626,39 @@ private fun TemplateCard(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      Surface(
-        shape = RoundedCornerShape(15.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+      Row(
+        modifier = Modifier.weight(1f),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        Text(
-          text = template.category.label.uppercase(Locale.getDefault()),
-          style = MaterialTheme.typography.labelSmall,
-          color = MaterialTheme.colorScheme.onPrimaryContainer,
-          modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        )
-      }
-      if (template.isUsed) {
         Surface(
           shape = RoundedCornerShape(15.dp),
-          color = MaterialTheme.colorScheme.secondaryContainer,
+          color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
         ) {
           Text(
-            text = "ADDED",
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            text = template.category.label.uppercase(Locale.getDefault()),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
           )
         }
+        if (template.isUsed) {
+          Surface(
+            shape = RoundedCornerShape(15.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer,
+          ) {
+            Text(
+              text = "ADDED",
+              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+              color = MaterialTheme.colorScheme.onSecondaryContainer,
+              maxLines = 1,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+          }
+        }
       }
-      Spacer(Modifier.weight(1f))
       Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -778,17 +796,20 @@ private fun TemplateCard(
           )
         }
 
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
+        Column(
+          modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
           Text(
             text = "Rate template:",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
-          Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
             (1..5).forEach { stars ->
               val filled = stars <= template.userRated
               IconButton(
@@ -804,7 +825,7 @@ private fun TemplateCard(
                   tint =
                     if (filled) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant,
-                  modifier = Modifier.size(20.dp),
+                  modifier = Modifier.size(22.dp),
                 )
               }
             }
@@ -818,17 +839,18 @@ private fun TemplateCard(
     Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       OutlinedButton(
         onClick = {
           haptics.click()
           onCustomizeTemplate()
         },
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
         modifier = Modifier.weight(1f).testTag("customize_template_${template.id}"),
       ) {
         Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(4.dp))
         Text("Customize", maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
       Button(
@@ -836,10 +858,11 @@ private fun TemplateCard(
           haptics.confirm()
           onUseTemplate()
         },
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
         modifier = Modifier.weight(1f).testTag("use_template_${template.id}"),
       ) {
         Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(4.dp))
         Text(
           text = if (template.isUsed) "Use Again" else "Use Template",
           maxLines = 1,

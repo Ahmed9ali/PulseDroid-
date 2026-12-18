@@ -53,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.preferences.AccountPlanStatus
@@ -362,8 +363,10 @@ fun AccountAndPremiumSheet(
             Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text(
-              if (account.hasAccount) "Save Account Profile"
-              else "Create Account & Start 2-Day Free Trial"
+              text =
+                if (account.hasAccount) "Save Account Profile"
+                else "Create Account & Start 2-Day Free Trial",
+              textAlign = TextAlign.Center,
             )
           }
         }
@@ -455,7 +458,12 @@ fun AccountAndPremiumSheet(
                 modifier = Modifier.size(18.dp),
               )
               Spacer(Modifier.width(8.dp))
-              Text("Purchase ${selectedPackage.title} (${selectedPackage.price})")
+              Text(
+                text = "Purchase ${selectedPackage.title} (${selectedPackage.price})",
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
             }
 
             Text(
@@ -493,18 +501,20 @@ fun AccountAndPremiumSheet(
                 haptics.click()
                 onSimulateTrialExpired()
               },
+              contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
               modifier = Modifier.weight(1f).testTag("simulate_expiry_button"),
             ) {
-              Text("Test Trial Expiry")
+              Text("Test Trial Expiry", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             OutlinedButton(
               onClick = {
                 haptics.confirm()
                 onResetTrial()
               },
+              contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
               modifier = Modifier.weight(1f),
             ) {
-              Text("Reset 2-Day Free")
+              Text("Reset 2-Day Free", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
           }
           if (account.hasAccount) {
