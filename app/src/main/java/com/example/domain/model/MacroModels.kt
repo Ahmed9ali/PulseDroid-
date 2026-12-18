@@ -82,6 +82,7 @@ data class MacroTrigger(
   val label: String,
   val summary: String,
   val params: Map<String, String> = emptyMap(),
+  val isEnabled: Boolean = true,
 )
 
 @Serializable
@@ -91,6 +92,7 @@ data class MacroAction(
   val label: String,
   val summary: String,
   val params: Map<String, String> = emptyMap(),
+  val isEnabled: Boolean = true,
 )
 
 @Serializable
@@ -100,6 +102,7 @@ data class MacroConstraint(
   val label: String,
   val summary: String,
   val params: Map<String, String> = emptyMap(),
+  val isEnabled: Boolean = true,
 )
 
 @Serializable

@@ -110,7 +110,7 @@ fun ScriptsScreen(
     containerColor = MaterialTheme.colorScheme.background,
     topBar = {
       PulseTopAppBar(
-        title = "PulseScript Studio",
+        title = "My Scripts",
         scrollBehavior = scrollBehavior,
         navigationIcon = {
           if (onBack != null) {

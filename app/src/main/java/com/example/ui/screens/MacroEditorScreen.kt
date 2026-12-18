@@ -2,49 +2,74 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CheckCircleOutline
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DataObject
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
@@ -53,9 +78,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -64,15 +94,21 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import com.example.data.preferences.ActionBlockItem
 import com.example.data.preferences.GlobalVarType
 import com.example.data.preferences.GlobalVariableItem
@@ -88,23 +124,39 @@ import com.example.domain.model.MacroTrigger
 import com.example.domain.model.TriggerType
 import com.example.ui.components.ExpressiveConnectedFilterGroup
 import com.example.ui.components.PhysicsPressableCard
-import com.example.ui.components.PulseTopAppBar
 import com.example.ui.haptics.LocalHapticEngine
 import com.example.ui.theme.CodeTextStyle
 import com.example.ui.theme.LocalPulseColors
 import java.util.UUID
 import kotlin.math.roundToInt
 
-private enum class PickerSection {
-  TRIGGER,
-  ACTION,
-  CONSTRAINT,
-}
-
 private enum class EditorToolSheet {
   LOAD,
   VARIABLE,
 }
+
+private sealed interface SelectedSubordinateBlock {
+  data class Trigger(val item: MacroTrigger) : SelectedSubordinateBlock
+
+  data class Constraint(val item: MacroConstraint) : SelectedSubordinateBlock
+
+  data class Action(val item: MacroAction) : SelectedSubordinateBlock
+}
+
+private sealed interface CopiedSubordinateBlock {
+  data class Trigger(val item: MacroTrigger) : CopiedSubordinateBlock
+
+  data class Constraint(val item: MacroConstraint) : CopiedSubordinateBlock
+
+  data class Action(val item: MacroAction) : CopiedSubordinateBlock
+}
+
+private data class BlockHelpInfo(
+  val sectionLabel: String,
+  val title: String,
+  val subtitle: String,
+  val details: String,
+)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -205,11 +257,22 @@ fun MacroEditorScreen(
     }
   }
 
-  var activeSheet by remember { mutableStateOf<PickerSection?>(null) }
+  var activePickerSection by rememberSaveable { mutableStateOf<BlockPickerSection?>(null) }
   var activeToolSheet by remember { mutableStateOf<EditorToolSheet?>(null) }
   var pendingTriggerConfig by remember { mutableStateOf<TriggerType?>(null) }
   var pendingActionConfig by remember { mutableStateOf<ActionType?>(null) }
   var pendingConstraintConfig by remember { mutableStateOf<ConstraintType?>(null) }
+  var selectedSubordinate by remember { mutableStateOf<SelectedSubordinateBlock?>(null) }
+  var copiedBlock by remember { mutableStateOf<CopiedSubordinateBlock?>(null) }
+  var helpDialogInfo by remember { mutableStateOf<BlockHelpInfo?>(null) }
+  val snackbarHostState = remember { SnackbarHostState() }
+  val coroutineScope = rememberCoroutineScope()
+
+  var showDescriptionBar by rememberSaveable { mutableStateOf(false) }
+  var isSearchActive by rememberSaveable { mutableStateOf(false) }
+  var searchQuery by rememberSaveable { mutableStateOf("") }
+  var showMoreMenu by remember { mutableStateOf(false) }
+  var showCategoryDialog by rememberSaveable { mutableStateOf(false) }
 
   val commitSaveMacro = {
     haptics.confirm()
@@ -231,33 +294,280 @@ fun MacroEditorScreen(
     onSaveMacro(result)
   }
 
+  val normalizedQuery = searchQuery.trim()
+  val visibleTriggers =
+    if (normalizedQuery.isBlank()) triggers.toList()
+    else
+      triggers.filter {
+        it.label.contains(normalizedQuery, ignoreCase = true) ||
+          it.summary.contains(normalizedQuery, ignoreCase = true)
+      }
+  val visibleConstraints =
+    if (normalizedQuery.isBlank()) constraints.toList()
+    else
+      constraints.filter {
+        it.label.contains(normalizedQuery, ignoreCase = true) ||
+          it.summary.contains(normalizedQuery, ignoreCase = true)
+      }
+  val visibleActions =
+    if (normalizedQuery.isBlank()) actions.toList()
+    else
+      actions.filter {
+        it.label.contains(normalizedQuery, ignoreCase = true) ||
+          it.summary.contains(normalizedQuery, ignoreCase = true)
+      }
+
+  if (activePickerSection != null) {
+    MacroBlockPickerScreen(
+      section = activePickerSection!!,
+      initialQuery = normalizedQuery,
+      onSelectTrigger = { type -> pendingTriggerConfig = type },
+      onSelectConstraint = { type -> pendingConstraintConfig = type },
+      onSelectAction = { type -> pendingActionConfig = type },
+      onBack = { activePickerSection = null },
+      modifier = modifier,
+    )
+  } else {
   Scaffold(
     modifier = modifier.fillMaxSize(),
     containerColor = MaterialTheme.colorScheme.background,
+    snackbarHost = { SnackbarHost(snackbarHostState) },
     topBar = {
-      PulseTopAppBar(
-        title = if (initialMacro == null) "New Macro" else "Edit Macro",
-        navigationIcon = {
-          IconButton(
-            onClick = {
-              haptics.click()
-              onBack()
-            }
+      Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+          TopAppBar(
+            navigationIcon = {
+              IconButton(
+                onClick = {
+                  haptics.click()
+                  onBack()
+                },
+                modifier = Modifier.testTag("editor_back_button"),
+              ) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+              }
+            },
+            title = {
+              BasicTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                textStyle =
+                  MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                  ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier.fillMaxWidth().testTag("macro_name_input"),
+                decorationBox = { innerTextField ->
+                  Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.CenterStart,
+                  ) {
+                    if (name.isEmpty()) {
+                      Text(
+                        text = "Enter macro name",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                    innerTextField()
+                  }
+                },
+              )
+            },
+            actions = {
+              IconButton(
+                onClick = {
+                  haptics.click()
+                  val next = !showDescriptionBar
+                  showDescriptionBar = next
+                  if (next) {
+                    isSearchActive = false
+                    searchQuery = ""
+                  }
+                },
+                modifier = Modifier.testTag("editor_description_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Description,
+                  contentDescription = "Description",
+                  tint =
+                    if (showDescriptionBar) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurface,
+                )
+              }
+
+              IconButton(
+                onClick = {
+                  haptics.click()
+                  val next = !isSearchActive
+                  isSearchActive = next
+                  if (next) {
+                    showDescriptionBar = false
+                  } else {
+                    searchQuery = ""
+                  }
+                },
+                modifier = Modifier.testTag("editor_search_button"),
+              ) {
+                Icon(
+                  imageVector = if (isSearchActive) Icons.Filled.Close else Icons.Filled.Search,
+                  contentDescription = if (isSearchActive) "Close search" else "Search",
+                  tint =
+                    if (isSearchActive) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurface,
+                )
+              }
+
+              Box {
+                IconButton(
+                  onClick = {
+                    haptics.click()
+                    showMoreMenu = true
+                  },
+                  modifier = Modifier.testTag("editor_more_button"),
+                ) {
+                  Icon(Icons.Filled.MoreVert, contentDescription = "More options")
+                }
+                DropdownMenu(
+                  expanded = showMoreMenu,
+                  onDismissRequest = { showMoreMenu = false },
+                ) {
+                  DropdownMenuItem(
+                    text = { Text(if (initialMacro == null) "Create Macro" else "Save Macro") },
+                    leadingIcon = { Icon(Icons.Filled.Check, contentDescription = null) },
+                    onClick = {
+                      showMoreMenu = false
+                      commitSaveMacro()
+                    },
+                  )
+                  DropdownMenuItem(
+                    text = { Text("Category: ${category.label}") },
+                    leadingIcon = { Icon(Icons.Filled.Category, contentDescription = null) },
+                    onClick = {
+                      haptics.click()
+                      showMoreMenu = false
+                      showCategoryDialog = true
+                    },
+                  )
+                  DropdownMenuItem(
+                    text = {
+                      Text(if (showDescriptionBar) "Hide Description" else "Edit Description")
+                    },
+                    leadingIcon = { Icon(Icons.Filled.Description, contentDescription = null) },
+                    onClick = {
+                      haptics.click()
+                      showMoreMenu = false
+                      val next = !showDescriptionBar
+                      showDescriptionBar = next
+                      if (next) {
+                        isSearchActive = false
+                        searchQuery = ""
+                      }
+                    },
+                  )
+                  HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                  DropdownMenuItem(
+                    text = { Text("Clear All Blocks") },
+                    leadingIcon = {
+                      Icon(
+                        Icons.Filled.DeleteOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                      )
+                    },
+                    onClick = {
+                      haptics.reject()
+                      showMoreMenu = false
+                      triggers.clear()
+                      constraints.clear()
+                      actions.clear()
+                    },
+                  )
+                }
+              }
+            },
+            colors =
+              TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                titleContentColor = MaterialTheme.colorScheme.onSurface,
+                actionIconContentColor = MaterialTheme.colorScheme.onSurface,
+              ),
+          )
+
+          AnimatedVisibility(
+            visible = showDescriptionBar && !isSearchActive,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
           ) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            OutlinedTextField(
+              value = description,
+              onValueChange = { description = it },
+              placeholder = { Text("Enter description...") },
+              leadingIcon = { Icon(Icons.Filled.Description, contentDescription = null) },
+              trailingIcon = {
+                IconButton(
+                  onClick = {
+                    haptics.click()
+                    showDescriptionBar = false
+                  }
+                ) {
+                  Icon(Icons.Filled.Close, contentDescription = "Hide description")
+                }
+              },
+              maxLines = 2,
+              shape = RoundedCornerShape(16.dp),
+              modifier =
+                Modifier.fillMaxWidth()
+                  .padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+                  .testTag("macro_desc_input"),
+            )
           }
-        },
-        actions = {
-          Button(
-            onClick = commitSaveMacro,
-            modifier = Modifier.padding(end = 8.dp).testTag("save_macro_button"),
+
+          AnimatedVisibility(
+            visible = isSearchActive,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
           ) {
-            Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(if (initialMacro == null) "Create" else "Save")
+            OutlinedTextField(
+              value = searchQuery,
+              onValueChange = { searchQuery = it },
+              placeholder = { Text("Search triggers, constraints, actions") },
+              leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+              trailingIcon = {
+                IconButton(
+                  onClick = {
+                    haptics.click()
+                    if (searchQuery.isNotEmpty()) {
+                      searchQuery = ""
+                    } else {
+                      isSearchActive = false
+                    }
+                  }
+                ) {
+                  Icon(Icons.Filled.Close, contentDescription = "Clear or close search")
+                }
+              },
+              singleLine = true,
+              shape = RoundedCornerShape(16.dp),
+              modifier =
+                Modifier.fillMaxWidth()
+                  .padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+                  .testTag("editor_search_input"),
+            )
           }
-        },
-      )
+
+          HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+        }
+      }
     },
     bottomBar = {
       Column(modifier = Modifier.fillMaxWidth()) {
@@ -307,324 +617,389 @@ fun MacroEditorScreen(
       contentPadding = PaddingValues(16.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-      item(key = "meta_fields") {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-          OutlinedTextField(
-            value = name,
-            onValueChange = { name = it },
-            label = { Text("Macro Name") },
-            placeholder = { Text("e.g., Auto-Tap Morning Routine") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().testTag("macro_name_input"),
-            shape = MaterialTheme.shapes.medium,
-          )
-          OutlinedTextField(
-            value = description,
-            onValueChange = { description = it },
-            label = { Text("Description") },
-            placeholder = { Text("What does this automation do?") },
-            maxLines = 2,
-            modifier = Modifier.fillMaxWidth().testTag("macro_desc_input"),
-            shape = MaterialTheme.shapes.medium,
+
+      // TRIGGERS CARD (all created triggers live inside this card)
+      item(key = "triggers_card") {
+        val pasteTrigger = (copiedBlock as? CopiedSubordinateBlock.Trigger)?.item
+        MacroSectionCard(
+          title = "Trigger",
+          subtitle =
+            if (triggers.isEmpty()) "Events that start this macro"
+            else "${triggers.size} configured",
+          icon = Icons.Filled.Bolt,
+          accentColor = pulseColors.triggerAccent,
+          containerColor = pulseColors.triggerContainer,
+          onAddClick = {
+            haptics.click()
+            activePickerSection = BlockPickerSection.TRIGGER
+          },
+          buttonTag = "add_trigger_button",
+          cardTag = "trigger_section_card",
+          onPasteClick =
+            pasteTrigger?.let { clip ->
+              {
+                haptics.confirm()
+                triggers += clip.copy(id = UUID.randomUUID().toString())
+              }
+            },
+          pasteTag = "paste_trigger_button",
+        ) {
+          if (visibleTriggers.isNotEmpty()) {
+            visibleTriggers.forEach { trig ->
+              HorizontalDivider(
+                thickness = 0.5.dp,
+                color = pulseColors.triggerAccent.copy(alpha = 0.25f),
+              )
+              SubordinateBlockRow(
+                title = trig.label,
+                subtitle = trig.summary,
+                accentColor = pulseColors.triggerAccent,
+                isEnabled = trig.isEnabled,
+                onClick = {
+                  haptics.click()
+                  selectedSubordinate = SelectedSubordinateBlock.Trigger(trig)
+                },
+                modifier = Modifier.testTag("trigger_item_${trig.id}"),
+              )
+            }
+          } else if (triggers.isNotEmpty() && normalizedQuery.isNotBlank()) {
+            HorizontalDivider(
+              thickness = 0.5.dp,
+              color = pulseColors.triggerAccent.copy(alpha = 0.25f),
+            )
+            Text(
+              text = "No triggers match \"$normalizedQuery\"",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+          }
+        }
+      }
+
+      // CONSTRAINTS CARD (all created constraints live inside this card)
+      item(key = "constraints_card") {
+        val pasteConstraint = (copiedBlock as? CopiedSubordinateBlock.Constraint)?.item
+        MacroSectionCard(
+          title = "Constraints",
+          subtitle =
+            if (constraints.isEmpty()) "Optional rules that must be true before running"
+            else "${constraints.size} configured",
+          icon = Icons.Filled.Shield,
+          accentColor = pulseColors.constraintAccent,
+          containerColor = pulseColors.constraintContainer,
+          onAddClick = {
+            haptics.click()
+            activePickerSection = BlockPickerSection.CONSTRAINT
+          },
+          buttonTag = "add_constraint_button",
+          cardTag = "constraint_section_card",
+          onPasteClick =
+            pasteConstraint?.let { clip ->
+              {
+                haptics.confirm()
+                constraints += clip.copy(id = UUID.randomUUID().toString())
+              }
+            },
+          pasteTag = "paste_constraint_button",
+        ) {
+          if (visibleConstraints.isNotEmpty()) {
+            visibleConstraints.forEach { con ->
+              HorizontalDivider(
+                thickness = 0.5.dp,
+                color = pulseColors.constraintAccent.copy(alpha = 0.25f),
+              )
+              SubordinateBlockRow(
+                title = con.label,
+                subtitle = con.summary,
+                accentColor = pulseColors.constraintAccent,
+                isEnabled = con.isEnabled,
+                onClick = {
+                  haptics.click()
+                  selectedSubordinate = SelectedSubordinateBlock.Constraint(con)
+                },
+                modifier = Modifier.testTag("constraint_item_${con.id}"),
+              )
+            }
+          } else if (constraints.isNotEmpty() && normalizedQuery.isNotBlank()) {
+            HorizontalDivider(
+              thickness = 0.5.dp,
+              color = pulseColors.constraintAccent.copy(alpha = 0.25f),
+            )
+            Text(
+              text = "No constraints match \"$normalizedQuery\"",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+          }
+        }
+      }
+
+      // ACTIONS CARD (all created actions live inside this card)
+      item(key = "actions_card") {
+        val pasteAction = (copiedBlock as? CopiedSubordinateBlock.Action)?.item
+        MacroSectionCard(
+          title = "Action",
+          subtitle =
+            if (actions.isEmpty()) "System settings, screen taps, or scripts to run"
+            else "${actions.size} configured",
+          icon = Icons.Filled.PlayArrow,
+          accentColor = pulseColors.actionAccent,
+          containerColor = pulseColors.actionContainer,
+          onAddClick = {
+            haptics.click()
+            activePickerSection = BlockPickerSection.ACTION
+          },
+          buttonTag = "add_action_button",
+          cardTag = "action_section_card",
+          onPasteClick =
+            pasteAction?.let { clip ->
+              {
+                haptics.confirm()
+                actions += clip.copy(id = UUID.randomUUID().toString())
+              }
+            },
+          pasteTag = "paste_action_button",
+        ) {
+          if (visibleActions.isNotEmpty()) {
+            visibleActions.forEach { act ->
+              val realIndex = actions.indexOfFirst { it.id == act.id }
+              HorizontalDivider(
+                thickness = 0.5.dp,
+                color = pulseColors.actionAccent.copy(alpha = 0.25f),
+              )
+              SubordinateActionRow(
+                index = if (realIndex >= 0) realIndex else 0,
+                total = actions.size,
+                action = act,
+                accentColor = pulseColors.actionAccent,
+                onClick = {
+                  haptics.click()
+                  selectedSubordinate = SelectedSubordinateBlock.Action(act)
+                },
+                onMoveUp = {
+                  if (realIndex > 0) {
+                    haptics.tick()
+                    val item = actions.removeAt(realIndex)
+                    actions.add(realIndex - 1, item)
+                  }
+                },
+                onMoveDown = {
+                  if (realIndex >= 0 && realIndex < actions.lastIndex) {
+                    haptics.tick()
+                    val item = actions.removeAt(realIndex)
+                    actions.add(realIndex + 1, item)
+                  }
+                },
+                modifier = Modifier.testTag("action_item_${act.id}"),
+              )
+            }
+          } else if (actions.isNotEmpty() && normalizedQuery.isNotBlank()) {
+            HorizontalDivider(
+              thickness = 0.5.dp,
+              color = pulseColors.actionAccent.copy(alpha = 0.25f),
+            )
+            Text(
+              text = "No actions match \"$normalizedQuery\"",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            )
+          }
+        }
+      }
+
+      item { Spacer(Modifier.height(48.dp)) }
+    }
+  }
+  }
+
+  selectedSubordinate?.let { selection ->
+    val (blockTitle, blockSectionLabel, isCurrentlyEnabled) =
+      when (selection) {
+        is SelectedSubordinateBlock.Trigger ->
+          Triple(selection.item.label, "Trigger", selection.item.isEnabled)
+        is SelectedSubordinateBlock.Constraint ->
+          Triple(selection.item.label, "Constraint", selection.item.isEnabled)
+        is SelectedSubordinateBlock.Action ->
+          Triple(selection.item.label, "Action", selection.item.isEnabled)
+      }
+
+    SubordinateOptionsDialog(
+      title = blockTitle,
+      sectionLabel = blockSectionLabel,
+      isCurrentlyEnabled = isCurrentlyEnabled,
+      onDelete = {
+        haptics.reject()
+        when (selection) {
+          is SelectedSubordinateBlock.Trigger -> triggers.removeAll { it.id == selection.item.id }
+          is SelectedSubordinateBlock.Constraint ->
+            constraints.removeAll { it.id == selection.item.id }
+          is SelectedSubordinateBlock.Action -> actions.removeAll { it.id == selection.item.id }
+        }
+        selectedSubordinate = null
+      },
+      onCut = {
+        haptics.click()
+        copiedBlock =
+          when (selection) {
+            is SelectedSubordinateBlock.Trigger -> {
+              triggers.removeAll { it.id == selection.item.id }
+              CopiedSubordinateBlock.Trigger(selection.item)
+            }
+            is SelectedSubordinateBlock.Constraint -> {
+              constraints.removeAll { it.id == selection.item.id }
+              CopiedSubordinateBlock.Constraint(selection.item)
+            }
+            is SelectedSubordinateBlock.Action -> {
+              actions.removeAll { it.id == selection.item.id }
+              CopiedSubordinateBlock.Action(selection.item)
+            }
+          }
+        selectedSubordinate = null
+        coroutineScope.launch {
+          snackbarHostState.currentSnackbarData?.dismiss()
+          val res =
+            snackbarHostState.showSnackbar(
+              message = "Cut '$blockTitle'",
+              actionLabel = "Paste",
+            )
+          if (res == SnackbarResult.ActionPerformed) {
+            when (val clip = copiedBlock) {
+              is CopiedSubordinateBlock.Trigger ->
+                triggers += clip.item.copy(id = UUID.randomUUID().toString())
+              is CopiedSubordinateBlock.Constraint ->
+                constraints += clip.item.copy(id = UUID.randomUUID().toString())
+              is CopiedSubordinateBlock.Action ->
+                actions += clip.item.copy(id = UUID.randomUUID().toString())
+              null -> Unit
+            }
+          }
+        }
+      },
+      onCopy = {
+        haptics.click()
+        copiedBlock =
+          when (selection) {
+            is SelectedSubordinateBlock.Trigger -> CopiedSubordinateBlock.Trigger(selection.item)
+            is SelectedSubordinateBlock.Constraint ->
+              CopiedSubordinateBlock.Constraint(selection.item)
+            is SelectedSubordinateBlock.Action -> CopiedSubordinateBlock.Action(selection.item)
+          }
+        selectedSubordinate = null
+        coroutineScope.launch {
+          snackbarHostState.currentSnackbarData?.dismiss()
+          val res =
+            snackbarHostState.showSnackbar(
+              message = "Copied '$blockTitle'",
+              actionLabel = "Paste",
+            )
+          if (res == SnackbarResult.ActionPerformed) {
+            when (val clip = copiedBlock) {
+              is CopiedSubordinateBlock.Trigger ->
+                triggers += clip.item.copy(id = UUID.randomUUID().toString())
+              is CopiedSubordinateBlock.Constraint ->
+                constraints += clip.item.copy(id = UUID.randomUUID().toString())
+              is CopiedSubordinateBlock.Action ->
+                actions += clip.item.copy(id = UUID.randomUUID().toString())
+              null -> Unit
+            }
+          }
+        }
+      },
+      onToggleEnabled = {
+        haptics.tick()
+        when (selection) {
+          is SelectedSubordinateBlock.Trigger -> {
+            val idx = triggers.indexOfFirst { it.id == selection.item.id }
+            if (idx >= 0) {
+              triggers[idx] = triggers[idx].copy(isEnabled = !triggers[idx].isEnabled)
+            }
+          }
+          is SelectedSubordinateBlock.Constraint -> {
+            val idx = constraints.indexOfFirst { it.id == selection.item.id }
+            if (idx >= 0) {
+              constraints[idx] = constraints[idx].copy(isEnabled = !constraints[idx].isEnabled)
+            }
+          }
+          is SelectedSubordinateBlock.Action -> {
+            val idx = actions.indexOfFirst { it.id == selection.item.id }
+            if (idx >= 0) {
+              actions[idx] = actions[idx].copy(isEnabled = !actions[idx].isEnabled)
+            }
+          }
+        }
+        selectedSubordinate = null
+      },
+      onHelp = {
+        haptics.click()
+        helpDialogInfo = buildBlockHelpInfo(selection)
+        selectedSubordinate = null
+      },
+      onDismiss = { selectedSubordinate = null },
+    )
+  }
+
+  helpDialogInfo?.let { info ->
+    AlertDialog(
+      onDismissRequest = { helpDialogInfo = null },
+      title = { Text("${info.sectionLabel} Help") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(
+            text = info.title,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
           )
           Text(
-            text = "Category",
-            style = MaterialTheme.typography.titleSmall,
+            text = info.subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.primary,
+          )
+          Text(
+            text = info.details,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { helpDialogInfo = null }) {
+          Text("Got it")
+        }
+      },
+      modifier = Modifier.testTag("block_help_dialog"),
+    )
+  }
+
+  if (showCategoryDialog) {
+    AlertDialog(
+      onDismissRequest = { showCategoryDialog = false },
+      title = { Text("Macro Category") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(
+            text = "Choose how this macro is grouped in your library.",
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
           ExpressiveConnectedFilterGroup(
             items = MacroCategory.entries.filter { it != MacroCategory.ALL },
             selectedItem = if (category == MacroCategory.ALL) MacroCategory.SYSTEM else category,
             labelProvider = { it.label },
-            onSelect = { category = it },
+            onSelect = {
+              category = it
+              showCategoryDialog = false
+            },
           )
         }
-      }
-
-      item(key = "quick_blocks_bar") {
-        Row(
-          modifier = Modifier.fillMaxWidth().testTag("editor_quick_blocks_row"),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          FilledTonalButton(
-            onClick = {
-              haptics.click()
-              activeSheet = PickerSection.TRIGGER
-            },
-            modifier = Modifier.weight(1f).testTag("quick_add_trigger_pill"),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-          ) {
-            Icon(
-              Icons.Filled.Bolt,
-              contentDescription = null,
-              tint = pulseColors.triggerAccent,
-              modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-              "Trigger (${triggers.size})",
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              style = MaterialTheme.typography.labelMedium,
-            )
-          }
-          FilledTonalButton(
-            onClick = {
-              haptics.click()
-              activeSheet = PickerSection.CONSTRAINT
-            },
-            modifier = Modifier.weight(1f).testTag("quick_add_constraint_pill"),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-          ) {
-            Icon(
-              Icons.Filled.Shield,
-              contentDescription = null,
-              tint = pulseColors.constraintAccent,
-              modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-              "Constraints (${constraints.size})",
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              style = MaterialTheme.typography.labelMedium,
-            )
-          }
-          FilledTonalButton(
-            onClick = {
-              haptics.click()
-              activeSheet = PickerSection.ACTION
-            },
-            modifier = Modifier.weight(1f).testTag("quick_add_action_pill"),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-          ) {
-            Icon(
-              Icons.Filled.PlayArrow,
-              contentDescription = null,
-              tint = pulseColors.actionAccent,
-              modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-              "Action (${actions.size})",
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              style = MaterialTheme.typography.labelMedium,
-            )
-          }
+      },
+      confirmButton = {
+        TextButton(onClick = { showCategoryDialog = false }) {
+          Text("Done")
         }
-      }
-
-      // TRIGGERS SECTION
-      item(key = "triggers_header") {
-        SectionHeaderCard(
-          title = "Trigger",
-          subtitle = "Events that start this macro",
-          icon = Icons.Filled.Bolt,
-          accentColor = pulseColors.triggerAccent,
-          containerColor = pulseColors.triggerContainer,
-          onAddClick = {
-            haptics.click()
-            activeSheet = PickerSection.TRIGGER
-          },
-          buttonTag = "add_trigger_button",
-        )
-      }
-
-      items(items = triggers, key = { "tr_${it.id}" }) { trig ->
-        BlockStepRow(
-          title = trig.label,
-          subtitle = trig.summary,
-          accentColor = pulseColors.triggerAccent,
-          onDelete = {
-            haptics.reject()
-            triggers.remove(trig)
-          },
-          modifier = Modifier.animateItem(placementSpec = spring()),
-        )
-      }
-
-      // CONSTRAINTS SECTION
-      item(key = "constraints_header") {
-        SectionHeaderCard(
-          title = "Constraints",
-          subtitle = "Optional rules that must be true before running",
-          icon = Icons.Filled.Shield,
-          accentColor = pulseColors.constraintAccent,
-          containerColor = pulseColors.constraintContainer,
-          onAddClick = {
-            haptics.click()
-            activeSheet = PickerSection.CONSTRAINT
-          },
-          buttonTag = "add_constraint_button",
-        )
-      }
-
-      items(items = constraints, key = { "cn_${it.id}" }) { con ->
-        BlockStepRow(
-          title = con.label,
-          subtitle = con.summary,
-          accentColor = pulseColors.constraintAccent,
-          onDelete = {
-            haptics.reject()
-            constraints.remove(con)
-          },
-          modifier = Modifier.animateItem(placementSpec = spring()),
-        )
-      }
-
-      // ACTIONS SECTION
-      item(key = "actions_header") {
-        SectionHeaderCard(
-          title = "Action",
-          subtitle = "System settings, screen taps, or scripts to run",
-          icon = Icons.Filled.PlayArrow,
-          accentColor = pulseColors.actionAccent,
-          containerColor = pulseColors.actionContainer,
-          onAddClick = {
-            haptics.click()
-            activeSheet = PickerSection.ACTION
-          },
-          buttonTag = "add_action_button",
-        )
-      }
-
-      itemsIndexed(items = actions, key = { _, item -> "ac_${item.id}" }) { index, act ->
-        ActionStepRow(
-          index = index,
-          total = actions.size,
-          action = act,
-          accentColor = pulseColors.actionAccent,
-          onMoveUp = {
-            if (index > 0) {
-              haptics.tick()
-              val item = actions.removeAt(index)
-              actions.add(index - 1, item)
-            }
-          },
-          onMoveDown = {
-            if (index < actions.lastIndex) {
-              haptics.tick()
-              val item = actions.removeAt(index)
-              actions.add(index + 1, item)
-            }
-          },
-          onDelete = {
-            haptics.reject()
-            actions.removeAt(index)
-          },
-          modifier =
-            Modifier.animateItem(
-              placementSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)
-            ),
-        )
-      }
-
-      item { Spacer(Modifier.height(48.dp)) }
-    }
-  }
-
-  // Bottom sheet pickers
-  if (activeSheet != null) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-      onDismissRequest = { activeSheet = null },
-      sheetState = sheetState,
-    ) {
-      when (activeSheet) {
-        PickerSection.TRIGGER -> {
-          LazyColumn(
-            modifier = Modifier.navigationBarsPadding(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-          ) {
-            item {
-              Text(
-                "Choose a Trigger",
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.padding(bottom = 6.dp),
-              )
-            }
-            items(TriggerType.entries) { type ->
-              PhysicsPressableCard(
-                onClick = {
-                  activeSheet = null
-                  pendingTriggerConfig = type
-                }
-              ) {
-                Text(type.title, style = MaterialTheme.typography.titleMedium)
-                Text(
-                  "${type.category} • ${type.subtitle}",
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
-            }
-          }
-        }
-        PickerSection.ACTION -> {
-          LazyColumn(
-            modifier = Modifier.navigationBarsPadding(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-          ) {
-            item {
-              Text(
-                "Choose an Action",
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.padding(bottom = 6.dp),
-              )
-            }
-            items(ActionType.entries) { type ->
-              PhysicsPressableCard(
-                onClick = {
-                  activeSheet = null
-                  pendingActionConfig = type
-                }
-              ) {
-                Text(type.title, style = MaterialTheme.typography.titleMedium)
-                Text(
-                  "${type.category} • ${type.subtitle}",
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
-            }
-          }
-        }
-        PickerSection.CONSTRAINT -> {
-          LazyColumn(
-            modifier = Modifier.navigationBarsPadding(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-          ) {
-            item {
-              Text(
-                "Choose a Constraint",
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.padding(bottom = 6.dp),
-              )
-            }
-            items(ConstraintType.entries) { type ->
-              PhysicsPressableCard(
-                onClick = {
-                  activeSheet = null
-                  pendingConstraintConfig = type
-                }
-              ) {
-                Text(type.title, style = MaterialTheme.typography.titleMedium)
-                Text(
-                  type.subtitle,
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
-            }
-          }
-        }
-        null -> Unit
-      }
-    }
+      },
+    )
   }
 
   pendingTriggerConfig?.let { type ->
@@ -635,6 +1010,7 @@ fun MacroEditorScreen(
         haptics.confirm()
         triggers += trig
         pendingTriggerConfig = null
+        activePickerSection = null
       },
     )
   }
@@ -645,6 +1021,7 @@ fun MacroEditorScreen(
       availableScripts = availableScripts,
       onOpenGestureStudio = {
         pendingActionConfig = null
+        activePickerSection = null
         onOpenGestureStudioForAction(type)
       },
       onDismiss = { pendingActionConfig = null },
@@ -652,6 +1029,7 @@ fun MacroEditorScreen(
         haptics.confirm()
         actions += act
         pendingActionConfig = null
+        activePickerSection = null
       },
     )
   }
@@ -664,6 +1042,7 @@ fun MacroEditorScreen(
         haptics.confirm()
         constraints += con
         pendingConstraintConfig = null
+        activePickerSection = null
       },
     )
   }
@@ -1135,7 +1514,7 @@ private fun MacroVariablesSheet(
 }
 
 @Composable
-private fun SectionHeaderCard(
+private fun MacroSectionCard(
   title: String,
   subtitle: String,
   icon: ImageVector,
@@ -1143,101 +1522,171 @@ private fun SectionHeaderCard(
   containerColor: Color,
   onAddClick: () -> Unit,
   buttonTag: String,
+  cardTag: String,
+  onPasteClick: (() -> Unit)? = null,
+  pasteTag: String = "",
+  content: @Composable ColumnScope.() -> Unit,
 ) {
   Surface(
+    modifier =
+      Modifier.fillMaxWidth()
+        .animateContentSize(
+          animationSpec =
+            spring(
+              dampingRatio = Spring.DampingRatioNoBouncy,
+              stiffness = Spring.StiffnessMediumLow,
+            )
+        )
+        .testTag(cardTag),
     shape = MaterialTheme.shapes.large,
     color = containerColor,
     border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
   ) {
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(16.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-      Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(24.dp))
-      Column(modifier = Modifier.weight(1f)) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-        Text(
-          subtitle,
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    Column(modifier = Modifier.fillMaxWidth()) {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(24.dp))
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Text(
+            subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          if (onPasteClick != null) {
+            FilledTonalIconButton(
+              onClick = onPasteClick,
+              colors =
+                IconButtonDefaults.filledTonalIconButtonColors(
+                  containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                  contentColor = accentColor,
+                ),
+              modifier = if (pasteTag.isNotEmpty()) Modifier.testTag(pasteTag) else Modifier,
+            ) {
+              Icon(Icons.Filled.ContentPaste, contentDescription = "Paste $title")
+            }
+          }
+          FilledTonalIconButton(
+            onClick = onAddClick,
+            colors =
+              IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                contentColor = accentColor,
+              ),
+            modifier = Modifier.testTag(buttonTag),
+          ) {
+            Icon(Icons.Filled.Add, contentDescription = "Add $title")
+          }
+        }
       }
-      FilledTonalButton(onClick = onAddClick, modifier = Modifier.testTag(buttonTag)) {
-        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(4.dp))
-        Text("Add")
-      }
+      content()
     }
   }
 }
 
 @Composable
-private fun BlockStepRow(
+private fun SubordinateBlockRow(
   title: String,
   subtitle: String,
   accentColor: Color,
-  onDelete: () -> Unit,
+  isEnabled: Boolean,
+  onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  Surface(
-    modifier = modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(18.dp),
-    color = MaterialTheme.colorScheme.surfaceContainer,
-    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
+  Row(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .heightIn(min = 52.dp)
+        .clickable(onClick = onClick)
+        .padding(horizontal = 16.dp, vertical = 12.dp)
+        .alpha(if (isEnabled) 1f else 0.55f),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Column(modifier = Modifier.weight(1f)) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
-        Text(
-          subtitle,
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-      IconButton(onClick = onDelete) {
-        Icon(
-          Icons.Filled.DeleteOutline,
-          contentDescription = "Remove block",
-          tint = MaterialTheme.colorScheme.error,
-        )
-      }
+    Box(
+      modifier =
+        Modifier.width(3.dp)
+          .height(28.dp)
+          .background(accentColor.copy(alpha = if (isEnabled) 0.8f else 0.35f), RoundedCornerShape(999.dp))
+    )
+    Column(modifier = Modifier.weight(1f)) {
+      Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall.copy(
+          fontWeight = FontWeight.Medium,
+          textDecoration = if (isEnabled) TextDecoration.None else TextDecoration.LineThrough,
+        ),
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+      Text(
+        text = if (isEnabled) subtitle else "Disabled • $subtitle",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
     }
   }
 }
 
 @Composable
-private fun ActionStepRow(
+private fun SubordinateActionRow(
   index: Int,
   total: Int,
   action: MacroAction,
   accentColor: Color,
+  onClick: () -> Unit,
   onMoveUp: () -> Unit,
   onMoveDown: () -> Unit,
-  onDelete: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  Surface(
-    modifier = modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(18.dp),
-    color = MaterialTheme.colorScheme.surfaceContainer,
-    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
+  Row(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .heightIn(min = 52.dp)
+        .clickable(onClick = onClick)
+        .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp)
+        .alpha(if (action.isEnabled) 1f else 0.55f),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Column(modifier = Modifier.weight(1f)) {
-        Text("${index + 1}. ${action.label}", style = MaterialTheme.typography.titleSmall)
-        Text(
-          action.summary,
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
+    Box(
+      modifier =
+        Modifier.width(3.dp)
+          .height(28.dp)
+          .background(
+            accentColor.copy(alpha = if (action.isEnabled) 0.8f else 0.35f),
+            RoundedCornerShape(999.dp),
+          )
+    )
+    Column(modifier = Modifier.weight(1f)) {
+      Text(
+        text = "${index + 1}. ${action.label}",
+        style = MaterialTheme.typography.titleSmall.copy(
+          fontWeight = FontWeight.Medium,
+          textDecoration = if (action.isEnabled) TextDecoration.None else TextDecoration.LineThrough,
+        ),
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+      Text(
+        text = if (action.isEnabled) action.summary else "Disabled • ${action.summary}",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
       if (index > 0) {
         IconButton(onClick = onMoveUp) {
           Icon(Icons.Filled.ArrowUpward, contentDescription = "Move up")
@@ -1248,16 +1697,166 @@ private fun ActionStepRow(
           Icon(Icons.Filled.ArrowDownward, contentDescription = "Move down")
         }
       }
-      IconButton(onClick = onDelete) {
-        Icon(
-          Icons.Filled.DeleteOutline,
-          contentDescription = "Remove action",
-          tint = MaterialTheme.colorScheme.error,
-        )
-      }
     }
   }
 }
+
+@Composable
+private fun SubordinateOptionsDialog(
+  title: String,
+  sectionLabel: String,
+  isCurrentlyEnabled: Boolean,
+  onDelete: () -> Unit,
+  onCut: () -> Unit,
+  onCopy: () -> Unit,
+  onToggleEnabled: () -> Unit,
+  onHelp: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    modifier = Modifier.testTag("subordinate_options_dialog"),
+    title = {
+      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+          text = sectionLabel,
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+          text = title,
+          style = MaterialTheme.typography.titleLarge,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    },
+    text = {
+      Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        SubordinateDialogOptionRow(
+          label = "Delete",
+          icon = Icons.Filled.DeleteOutline,
+          tint = MaterialTheme.colorScheme.error,
+          onClick = onDelete,
+          modifier = Modifier.testTag("block_dialog_delete"),
+        )
+        SubordinateDialogOptionRow(
+          label = "Cut",
+          icon = Icons.Filled.ContentCut,
+          tint = MaterialTheme.colorScheme.onSurface,
+          onClick = onCut,
+          modifier = Modifier.testTag("block_dialog_cut"),
+        )
+        SubordinateDialogOptionRow(
+          label = "Copy",
+          icon = Icons.Filled.ContentCopy,
+          tint = MaterialTheme.colorScheme.onSurface,
+          onClick = onCopy,
+          modifier = Modifier.testTag("block_dialog_copy"),
+        )
+        SubordinateDialogOptionRow(
+          label = if (isCurrentlyEnabled) "Disable" else "Enable",
+          icon =
+            if (isCurrentlyEnabled) Icons.Filled.Block
+            else Icons.Filled.CheckCircleOutline,
+          tint = MaterialTheme.colorScheme.onSurface,
+          onClick = onToggleEnabled,
+          modifier = Modifier.testTag("block_dialog_disable"),
+        )
+        SubordinateDialogOptionRow(
+          label = "Help",
+          icon = Icons.AutoMirrored.Filled.HelpOutline,
+          tint = MaterialTheme.colorScheme.primary,
+          onClick = onHelp,
+          modifier = Modifier.testTag("block_dialog_help"),
+        )
+      }
+    },
+    confirmButton = {
+      TextButton(onClick = onDismiss) {
+        Text("Cancel")
+      }
+    },
+  )
+}
+
+@Composable
+private fun SubordinateDialogOptionRow(
+  label: String,
+  icon: ImageVector,
+  tint: Color,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Surface(
+    onClick = onClick,
+    shape = RoundedCornerShape(15.dp),
+    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    modifier = modifier.fillMaxWidth(),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = tint,
+        modifier = Modifier.size(20.dp),
+      )
+      Text(
+        text = label,
+        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+        color = tint,
+      )
+    }
+  }
+}
+
+private fun buildBlockHelpInfo(selection: SelectedSubordinateBlock): BlockHelpInfo =
+  when (selection) {
+    is SelectedSubordinateBlock.Trigger -> {
+      val t = selection.item
+      BlockHelpInfo(
+        sectionLabel = "Trigger",
+        title = t.type.title,
+        subtitle = t.type.subtitle,
+        details =
+          when (t.type) {
+            TriggerType.TIME_INTERVAL ->
+              "Schedule triggers automatically run this macro every configured number of minutes while the automation engine is active."
+            TriggerType.MANUAL_QUICK ->
+              "Manual triggers let you launch this macro on demand from your macro library or quick controls."
+            else ->
+              "When this trigger event occurs and all enabled constraints pass, the macro executes its enabled actions in sequence."
+          },
+      )
+    }
+    is SelectedSubordinateBlock.Constraint -> {
+      val c = selection.item
+      BlockHelpInfo(
+        sectionLabel = "Constraint",
+        title = c.type.title,
+        subtitle = c.type.subtitle,
+        details =
+          "Constraints act as safety checks before the macro runs. Every enabled constraint must be satisfied for actions to execute.",
+      )
+    }
+    is SelectedSubordinateBlock.Action -> {
+      val a = selection.item
+      BlockHelpInfo(
+        sectionLabel = "Action",
+        title = a.type.title,
+        subtitle = a.type.subtitle,
+        details =
+          "Actions run sequentially from top to bottom inside the Action card. You can disable an action temporarily without deleting it, or copy and paste it to reuse steps.",
+      )
+    }
+  }
 
 @Composable
 private fun TriggerConfigDialog(

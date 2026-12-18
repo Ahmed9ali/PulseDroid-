@@ -67,7 +67,8 @@ class AutomationEngine(
   suspend fun executeMacro(macro: Macro, triggerSummary: String): ExecutionLog =
     runMutex.withLock {
       val startedAt = System.currentTimeMillis()
-      val (constraintsPass, skipReason) = executor.checkConstraints(macro.constraints)
+      val (constraintsPass, skipReason) =
+        executor.checkConstraints(macro.constraints.filter { it.isEnabled })
       if (!constraintsPass) {
         val skippedLog =
           ExecutionLog(
@@ -83,7 +84,8 @@ class AutomationEngine(
         return skippedLog
       }
 
-      if (macro.actions.isEmpty()) {
+      val activeActions = macro.actions.filter { it.isEnabled }
+      if (activeActions.isEmpty()) {
         val emptyLog =
           ExecutionLog(
             macroId = macro.id,
@@ -91,7 +93,9 @@ class AutomationEngine(
             triggerSummary = triggerSummary,
             status = ExecutionStatus.PARTIAL,
             durationMs = System.currentTimeMillis() - startedAt,
-            details = "Macro has no actions configured",
+            details =
+              if (macro.actions.isEmpty()) "Macro has no actions configured"
+              else "All macro actions are disabled",
           )
         repository.logExecution(emptyLog)
         _lastRunOutcome.value = emptyLog
@@ -103,13 +107,13 @@ class AutomationEngine(
       var anyFailure = false
 
       try {
-        macro.actions.forEachIndexed { index, action ->
+        activeActions.forEachIndexed { index, action ->
           _runningMacro.value =
             RunningMacroBanner(
               macroId = macro.id,
               macroName = macro.name,
               currentStep = index + 1,
-              totalSteps = macro.actions.size,
+              totalSteps = activeActions.size,
               stepLabel = action.label,
             )
           val outcome =
@@ -152,7 +156,7 @@ class AutomationEngine(
     eventType: TriggerType,
     payload: Map<String, String>,
   ): Boolean {
-    if (trigger.type != eventType) return false
+    if (!trigger.isEnabled || trigger.type != eventType) return false
     return when (eventType) {
       TriggerType.BATTERY_LEVEL -> {
         val level = payload["level"]?.toIntOrNull() ?: return false

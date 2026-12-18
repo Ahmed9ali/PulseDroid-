@@ -8,9 +8,13 @@ import com.example.data.preferences.AccountProfile
 import com.example.data.preferences.AccountRoleType
 import com.example.data.preferences.ActionBlockItem
 import com.example.data.preferences.DashboardTool
+import com.example.data.preferences.DataGroupItem
+import com.example.data.preferences.DefaultDataProfile
 import com.example.data.preferences.GlobalVarType
+import com.example.data.preferences.GroupDataWorkspace
 import com.example.data.preferences.HomeWidgetTileItem
 import com.example.data.preferences.MacroTemplateItem
+import com.example.data.preferences.MyDataBackupPayload
 import com.example.data.preferences.PremiumPackage
 import com.example.data.preferences.RemoteCommandItem
 import com.example.data.preferences.SharedSceneItem
@@ -947,6 +951,159 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
 
   fun refreshTemplates() {
     _snackbarMessage.value = "Templates up to date"
+  }
+
+  fun createDefaultDataProfile(name: String, onCreated: (DefaultDataProfile) -> Unit) {
+    viewModelScope.launch {
+      val created = toolsRepo.createDefaultDataProfile(name)
+      onCreated(created)
+    }
+  }
+
+  fun renameDefaultDataProfile(profileId: String, newName: String) {
+    viewModelScope.launch { toolsRepo.renameDefaultDataProfile(profileId, newName) }
+  }
+
+  fun deleteDefaultDataProfile(profileId: String) {
+    viewModelScope.launch {
+      toolsRepo.deleteDefaultDataProfile(profileId)
+      _snackbarMessage.value = "Deleted default data profile"
+    }
+  }
+
+  fun generateAllDefaultDataFields(profileId: String) {
+    viewModelScope.launch {
+      toolsRepo.generateAllDefaultDataFields(profileId)
+      _snackbarMessage.value = "Generated all profile fields"
+    }
+  }
+
+  fun upsertDefaultDataField(profileId: String, fieldId: String?, label: String, value: String) {
+    viewModelScope.launch { toolsRepo.upsertDefaultDataField(profileId, fieldId, label, value) }
+  }
+
+  fun deleteDefaultDataField(profileId: String, fieldId: String) {
+    viewModelScope.launch { toolsRepo.deleteDefaultDataField(profileId, fieldId) }
+  }
+
+  fun createGroupWorkspace(name: String, onCreated: (GroupDataWorkspace) -> Unit) {
+    viewModelScope.launch {
+      val created = toolsRepo.createGroupWorkspace(name)
+      onCreated(created)
+    }
+  }
+
+  fun renameGroupWorkspace(workspaceId: String, newName: String) {
+    viewModelScope.launch { toolsRepo.renameGroupWorkspace(workspaceId, newName) }
+  }
+
+  fun deleteGroupWorkspace(workspaceId: String) {
+    viewModelScope.launch {
+      toolsRepo.deleteGroupWorkspace(workspaceId)
+      _snackbarMessage.value = "Deleted group data collection"
+    }
+  }
+
+  fun createDataGroup(workspaceId: String, groupName: String, onCreated: ((DataGroupItem) -> Unit)? = null) {
+    viewModelScope.launch {
+      val created = toolsRepo.createDataGroup(workspaceId, groupName)
+      _snackbarMessage.value = "Saved group '${created.name}'"
+      onCreated?.invoke(created)
+    }
+  }
+
+  fun renameDataGroup(workspaceId: String, groupId: String, newName: String) {
+    viewModelScope.launch { toolsRepo.renameDataGroup(workspaceId, groupId, newName) }
+  }
+
+  fun deleteDataGroup(workspaceId: String, groupId: String) {
+    viewModelScope.launch {
+      toolsRepo.deleteDataGroup(workspaceId, groupId)
+      _snackbarMessage.value = "Deleted group"
+    }
+  }
+
+  fun addGroupEntries(workspaceId: String, groupId: String, items: List<Pair<String, String>>) {
+    viewModelScope.launch {
+      toolsRepo.addGroupEntries(workspaceId, groupId, items)
+      val count = items.count { it.first.isNotBlank() }
+      if (count > 0) {
+        _snackbarMessage.value = if (count == 1) "Added 1 entry" else "Added $count entries"
+      }
+    }
+  }
+
+  fun updateGroupEntry(
+    workspaceId: String,
+    groupId: String,
+    entryId: String,
+    value: String,
+    label: String,
+  ) {
+    viewModelScope.launch { toolsRepo.updateGroupEntry(workspaceId, groupId, entryId, value, label) }
+  }
+
+  fun toggleGroupEntryEnabled(workspaceId: String, groupId: String, entryId: String) {
+    viewModelScope.launch { toolsRepo.toggleGroupEntryEnabled(workspaceId, groupId, entryId) }
+  }
+
+  fun moveGroupEntry(workspaceId: String, groupId: String, entryId: String, delta: Int) {
+    viewModelScope.launch { toolsRepo.moveGroupEntry(workspaceId, groupId, entryId, delta) }
+  }
+
+  fun deleteGroupEntry(workspaceId: String, groupId: String, entryId: String) {
+    viewModelScope.launch { toolsRepo.deleteGroupEntry(workspaceId, groupId, entryId) }
+  }
+
+  fun deduplicateGroupEntries(workspaceId: String, groupId: String) {
+    viewModelScope.launch {
+      toolsRepo.deduplicateGroupEntries(workspaceId, groupId)
+      _snackbarMessage.value = "Removed duplicate entries"
+    }
+  }
+
+  fun sortGroupEntries(workspaceId: String, groupId: String) {
+    viewModelScope.launch {
+      toolsRepo.sortGroupEntries(workspaceId, groupId)
+      _snackbarMessage.value = "Sorted entries A–Z"
+    }
+  }
+
+  fun clearGroupEntries(workspaceId: String, groupId: String) {
+    viewModelScope.launch {
+      toolsRepo.clearGroupEntries(workspaceId, groupId)
+      _snackbarMessage.value = "Cleared all entries"
+    }
+  }
+
+  fun exportMyDataJson(): String {
+    val state = workspaceTools.value
+    val payload =
+      MyDataBackupPayload(
+        defaultDataProfiles = state.defaultDataProfiles,
+        groupDataWorkspaces = state.groupDataWorkspaces,
+      )
+    return backupJson.encodeToString(payload)
+  }
+
+  fun importMyDataJson(rawJson: String) {
+    viewModelScope.launch {
+      val parsed =
+        runCatching { backupJson.decodeFromString<MyDataBackupPayload>(rawJson.trim()) }
+      parsed
+        .onSuccess { payload ->
+          toolsRepo.importMyDataPayload(payload)
+          _snackbarMessage.value =
+            "Imported ${payload.defaultDataProfiles.size} default & ${payload.groupDataWorkspaces.size} group data set(s)"
+        }
+        .onFailure {
+          _snackbarMessage.value = "Invalid My Data JSON format"
+        }
+    }
+  }
+
+  fun showMessage(msg: String) {
+    _snackbarMessage.value = msg
   }
 
   fun consumeSnackbar() {

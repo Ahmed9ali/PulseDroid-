@@ -9,6 +9,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.domain.model.Macro
 import com.example.domain.model.MacroAction
 import com.example.domain.model.MacroCategory
+import java.util.UUID
+import kotlin.random.Random
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
@@ -449,5 +451,469 @@ class WorkspaceToolsRepository(private val context: Context) {
           }
       )
     }
+  }
+
+  suspend fun createDefaultDataProfile(name: String): DefaultDataProfile {
+    val profile = DefaultDataProfile(name = name.trim().ifBlank { "Default Data" })
+    updateState { state ->
+      state.copy(defaultDataProfiles = listOf(profile) + state.defaultDataProfiles)
+    }
+    return profile
+  }
+
+  suspend fun renameDefaultDataProfile(profileId: String, newName: String) {
+    val clean = newName.trim()
+    if (clean.isBlank()) return
+    updateState { state ->
+      state.copy(
+        defaultDataProfiles =
+          state.defaultDataProfiles.map {
+            if (it.id == profileId) it.copy(name = clean) else it
+          }
+      )
+    }
+  }
+
+  suspend fun deleteDefaultDataProfile(profileId: String) {
+    updateState { state ->
+      state.copy(defaultDataProfiles = state.defaultDataProfiles.filterNot { it.id == profileId })
+    }
+  }
+
+  suspend fun generateAllDefaultDataFields(profileId: String) {
+    val generated = buildGeneratedDefaultFields()
+    updateState { state ->
+      state.copy(
+        defaultDataProfiles =
+          state.defaultDataProfiles.map { profile ->
+            if (profile.id == profileId) profile.copy(fields = generated) else profile
+          }
+      )
+    }
+  }
+
+  suspend fun upsertDefaultDataField(
+    profileId: String,
+    fieldId: String?,
+    label: String,
+    value: String,
+  ) {
+    val cleanLabel = label.trim().ifBlank { "Custom Field" }
+    val cleanValue = value.trim()
+    updateState { state ->
+      state.copy(
+        defaultDataProfiles =
+          state.defaultDataProfiles.map { profile ->
+            if (profile.id != profileId) {
+              profile
+            } else if (fieldId == null) {
+              profile.copy(
+                fields = profile.fields + DefaultDataField(label = cleanLabel, value = cleanValue)
+              )
+            } else {
+              profile.copy(
+                fields =
+                  profile.fields.map { f ->
+                    if (f.id == fieldId) f.copy(label = cleanLabel, value = cleanValue) else f
+                  }
+              )
+            }
+          }
+      )
+    }
+  }
+
+  suspend fun deleteDefaultDataField(profileId: String, fieldId: String) {
+    updateState { state ->
+      state.copy(
+        defaultDataProfiles =
+          state.defaultDataProfiles.map { profile ->
+            if (profile.id == profileId) {
+              profile.copy(fields = profile.fields.filterNot { it.id == fieldId })
+            } else profile
+          }
+      )
+    }
+  }
+
+  suspend fun createGroupWorkspace(name: String): GroupDataWorkspace {
+    val workspace = GroupDataWorkspace(name = name.trim().ifBlank { "Group Data" })
+    updateState { state ->
+      state.copy(groupDataWorkspaces = listOf(workspace) + state.groupDataWorkspaces)
+    }
+    return workspace
+  }
+
+  suspend fun renameGroupWorkspace(workspaceId: String, newName: String) {
+    val clean = newName.trim()
+    if (clean.isBlank()) return
+    updateState { state ->
+      state.copy(
+        groupDataWorkspaces =
+          state.groupDataWorkspaces.map {
+            if (it.id == workspaceId) it.copy(name = clean) else it
+          }
+      )
+    }
+  }
+
+  suspend fun deleteGroupWorkspace(workspaceId: String) {
+    updateState { state ->
+      state.copy(
+        groupDataWorkspaces = state.groupDataWorkspaces.filterNot { it.id == workspaceId }
+      )
+    }
+  }
+
+  suspend fun createDataGroup(workspaceId: String, groupName: String): DataGroupItem {
+    val group = DataGroupItem(name = groupName.trim().ifBlank { "Phone Number" })
+    updateState { state ->
+      state.copy(
+        groupDataWorkspaces =
+          state.groupDataWorkspaces.map { ws ->
+            if (ws.id == workspaceId) ws.copy(groups = listOf(group) + ws.groups) else ws
+          }
+      )
+    }
+    return group
+  }
+
+  suspend fun renameDataGroup(workspaceId: String, groupId: String, newName: String) {
+    val clean = newName.trim()
+    if (clean.isBlank()) return
+    updateState { state ->
+      state.copy(
+        groupDataWorkspaces =
+          state.groupDataWorkspaces.map { ws ->
+            if (ws.id != workspaceId) ws
+            else
+              ws.copy(
+                groups =
+                  ws.groups.map { g -> if (g.id == groupId) g.copy(name = clean) else g }
+              )
+          }
+      )
+    }
+  }
+
+  suspend fun deleteDataGroup(workspaceId: String, groupId: String) {
+    updateState { state ->
+      state.copy(
+        groupDataWorkspaces =
+          state.groupDataWorkspaces.map { ws ->
+            if (ws.id != workspaceId) ws
+            else ws.copy(groups = ws.groups.filterNot { it.id == groupId })
+          }
+      )
+    }
+  }
+
+  suspend fun addGroupEntries(
+    workspaceId: String,
+    groupId: String,
+    items: List<Pair<String, String>>,
+  ) {
+    val normalized =
+      items
+        .mapNotNull { (rawVal, rawLabel) ->
+          val cleanVal = rawVal.trim()
+          if (cleanVal.isBlank()) null
+          else GroupDataEntry(value = cleanVal, label = rawLabel.trim())
+        }
+    if (normalized.isEmpty()) return
+    updateState { state ->
+      state.copy(
+        groupDataWorkspaces =
+          state.groupDataWorkspaces.map { ws ->
+            if (ws.id != workspaceId) ws
+            else
+              ws.copy(
+                groups =
+                  ws.groups.map { g ->
+                    if (g.id == groupId) g.copy(entries = g.entries + normalized) else g
+                  }
+              )
+          }
+      )
+    }
+  }
+
+  suspend fun updateGroupEntry(
+    workspaceId: String,
+    groupId: String,
+    entryId: String,
+    value: String,
+    label: String,
+  ) {
+    val cleanVal = value.trim()
+    if (cleanVal.isBlank()) return
+    updateState { state ->
+      state.copy(
+        groupDataWorkspaces =
+          state.groupDataWorkspaces.map { ws ->
+            if (ws.id != workspaceId) ws
+            else
+              ws.copy(
+                groups =
+                  ws.groups.map { g ->
+                    if (g.id != groupId) g
+                    else
+                      g.copy(
+                        entries =
+                          g.entries.map { e ->
+                            if (e.id == entryId) e.copy(value = cleanVal, label = label.trim())
+                            else e
+                          }
+                      )
+                  }
+              )
+          }
+      )
+    }
+  }
+
+  suspend fun toggleGroupEntryEnabled(workspaceId: String, groupId: String, entryId: String) {
+    updateState { state ->
+      state.copy(
+        groupDataWorkspaces =
+          state.groupDataWorkspaces.map { ws ->
+            if (ws.id != workspaceId) ws
+            else
+              ws.copy(
+                groups =
+                  ws.groups.map { g ->
+                    if (g.id != groupId) g
+                    else
+                      g.copy(
+                        entries =
+                          g.entries.map { e ->
+                            if (e.id == entryId) e.copy(isEnabled = !e.isEnabled) else e
+                          }
+                      )
+                  }
+              )
+          }
+      )
+    }
+  }
+
+  suspend fun moveGroupEntry(workspaceId: String, groupId: String, entryId: String, delta: Int) {
+    updateState { state ->
+      state.copy(
+        groupDataWorkspaces =
+          state.groupDataWorkspaces.map { ws ->
+            if (ws.id != workspaceId) ws
+            else
+              ws.copy(
+                groups =
+                  ws.groups.map { g ->
+                    if (g.id != groupId) g
+                    else {
+                      val idx = g.entries.indexOfFirst { it.id == entryId }
+                      val target = idx + delta
+                      if (idx >= 0 && target in g.entries.indices) {
+                        val mutable = g.entries.toMutableList()
+                        val moved = mutable.removeAt(idx)
+                        mutable.add(target, moved)
+                        g.copy(entries = mutable)
+                      } else g
+                    }
+                  }
+              )
+          }
+      )
+    }
+  }
+
+  suspend fun deleteGroupEntry(workspaceId: String, groupId: String, entryId: String) {
+    updateState { state ->
+      state.copy(
+        groupDataWorkspaces =
+          state.groupDataWorkspaces.map { ws ->
+            if (ws.id != workspaceId) ws
+            else
+              ws.copy(
+                groups =
+                  ws.groups.map { g ->
+                    if (g.id == groupId) g.copy(entries = g.entries.filterNot { it.id == entryId })
+                    else g
+                  }
+              )
+          }
+      )
+    }
+  }
+
+  suspend fun deduplicateGroupEntries(workspaceId: String, groupId: String) {
+    updateState { state ->
+      state.copy(
+        groupDataWorkspaces =
+          state.groupDataWorkspaces.map { ws ->
+            if (ws.id != workspaceId) ws
+            else
+              ws.copy(
+                groups =
+                  ws.groups.map { g ->
+                    if (g.id == groupId) g.copy(entries = g.entries.distinctBy { it.value.trim() })
+                    else g
+                  }
+              )
+          }
+      )
+    }
+  }
+
+  suspend fun sortGroupEntries(workspaceId: String, groupId: String) {
+    updateState { state ->
+      state.copy(
+        groupDataWorkspaces =
+          state.groupDataWorkspaces.map { ws ->
+            if (ws.id != workspaceId) ws
+            else
+              ws.copy(
+                groups =
+                  ws.groups.map { g ->
+                    if (g.id == groupId) g.copy(entries = g.entries.sortedBy { it.value.lowercase() })
+                    else g
+                  }
+              )
+          }
+      )
+    }
+  }
+
+  suspend fun clearGroupEntries(workspaceId: String, groupId: String) {
+    updateState { state ->
+      state.copy(
+        groupDataWorkspaces =
+          state.groupDataWorkspaces.map { ws ->
+            if (ws.id != workspaceId) ws
+            else
+              ws.copy(
+                groups =
+                  ws.groups.map { g ->
+                    if (g.id == groupId) g.copy(entries = emptyList()) else g
+                  }
+              )
+          }
+      )
+    }
+  }
+
+  suspend fun importMyDataPayload(payload: MyDataBackupPayload) {
+    val importedProfiles =
+      payload.defaultDataProfiles.map { profile ->
+        profile.copy(
+          id = UUID.randomUUID().toString(),
+          fields = profile.fields.map { it.copy(id = UUID.randomUUID().toString()) },
+        )
+      }
+    val importedWorkspaces =
+      payload.groupDataWorkspaces.map { ws ->
+        ws.copy(
+          id = UUID.randomUUID().toString(),
+          groups =
+            ws.groups.map { grp ->
+              grp.copy(
+                id = UUID.randomUUID().toString(),
+                entries = grp.entries.map { it.copy(id = UUID.randomUUID().toString()) },
+              )
+            },
+        )
+      }
+    updateState { state ->
+      state.copy(
+        defaultDataProfiles = importedProfiles + state.defaultDataProfiles,
+        groupDataWorkspaces = importedWorkspaces + state.groupDataWorkspaces,
+      )
+    }
+  }
+
+  private fun buildGeneratedDefaultFields(): List<DefaultDataField> {
+    val firstNames = listOf("Aarav", "Maya", "Liam", "Nadia", "Rohan", "Elena", "Noah", "Zara")
+    val lastNames = listOf("Sharma", "Lin", "Carter", "Patel", "Brooks", "Khan", "Rivera", "Kim")
+    val streets =
+      listOf(
+        "742 Evergreen Terrace",
+        "218 Oakridge Ave, Apt 4B",
+        "905 Cedar Park Blvd",
+        "1410 Sunset Ridge Dr",
+      )
+    val locations =
+      listOf(
+        Triple("Austin", "TX", "78701"),
+        Triple("Seattle", "WA", "98101"),
+        Triple("San Diego", "CA", "92101"),
+        Triple("Chicago", "IL", "60601"),
+      )
+    val countryOptions =
+      listOf(
+        Triple("United States", "+1", "415"),
+        Triple("India", "+91", "982"),
+        Triple("United Kingdom", "+44", "770"),
+        Triple("Canada", "+1", "647"),
+      )
+    val companies = listOf("Northstar Labs", "PulseWorks Co", "Brightline Systems", "Veridian Tech")
+
+    val first = firstNames[Random.nextInt(firstNames.size)]
+    val last = lastNames[Random.nextInt(lastNames.size)]
+    val fullName = "$first $last"
+    val tag = Random.nextInt(10, 99)
+    val username = "${first.lowercase()}_${last.lowercase()}$tag"
+    val email = "${first.lowercase()}.${last.lowercase()}$tag@example.com"
+    val recoveryEmail = "${first.lowercase()}.backup$tag@mailtest.org"
+
+    val upper = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+    val lower = "abcdefghijkmnopqrstuvwxyz"
+    val digits = "23456789"
+    val symbols = "!@#$%&*"
+    val password =
+      buildString {
+        append(upper[Random.nextInt(upper.length)])
+        append(lower[Random.nextInt(lower.length)])
+        append(lower[Random.nextInt(lower.length)])
+        append(symbols[Random.nextInt(symbols.length)])
+        append(digits[Random.nextInt(digits.length)])
+        append(digits[Random.nextInt(digits.length)])
+        append(upper[Random.nextInt(upper.length)])
+        append(lower[Random.nextInt(lower.length)])
+        append(digits[Random.nextInt(digits.length)])
+        append(symbols[Random.nextInt(symbols.length)])
+      }
+
+    val (country, countryCode, areaPrefix) = countryOptions[Random.nextInt(countryOptions.size)]
+    val phoneNumber = "$areaPrefix${Random.nextInt(100, 999)}${Random.nextInt(1000, 9999)}"
+    val otp = Random.nextInt(100000, 999999).toString()
+    val pin = Random.nextInt(1000, 9999).toString()
+    val (city, stateCode, zip) = locations[Random.nextInt(locations.size)]
+    val street = streets[Random.nextInt(streets.size)]
+    val dob =
+      "${Random.nextInt(1988, 2002)}-${Random.nextInt(1, 13).toString().padStart(2, '0')}-${Random.nextInt(1, 29).toString().padStart(2, '0')}"
+    val company = companies[Random.nextInt(companies.size)]
+    val website = "https://${company.lowercase().replace(" ", "")}.example.com"
+
+    return listOf(
+      DefaultDataField(label = "Full Name", value = fullName),
+      DefaultDataField(label = "First Name", value = first),
+      DefaultDataField(label = "Last Name", value = last),
+      DefaultDataField(label = "Username", value = username),
+      DefaultDataField(label = "Email", value = email),
+      DefaultDataField(label = "Password", value = password),
+      DefaultDataField(label = "Country Code", value = countryCode),
+      DefaultDataField(label = "Phone Number", value = phoneNumber),
+      DefaultDataField(label = "Full Phone", value = "$countryCode$phoneNumber"),
+      DefaultDataField(label = "OTP Code", value = otp),
+      DefaultDataField(label = "PIN Code", value = pin),
+      DefaultDataField(label = "Address", value = street),
+      DefaultDataField(label = "City", value = city),
+      DefaultDataField(label = "State / Province", value = stateCode),
+      DefaultDataField(label = "Postal / ZIP Code", value = zip),
+      DefaultDataField(label = "Country", value = country),
+      DefaultDataField(label = "Date of Birth", value = dob),
+      DefaultDataField(label = "Company", value = company),
+      DefaultDataField(label = "Website", value = website),
+      DefaultDataField(label = "Recovery Email", value = recoveryEmail),
+      DefaultDataField(label = "Notes", value = "Auto-generated test & macro profile"),
+    )
   }
 }

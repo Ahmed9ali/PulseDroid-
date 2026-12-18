@@ -25,6 +25,8 @@ enum class DashboardTool(val label: String, val testTag: String) {
   WIDGETS("Widgets", "tool_card_widgets"),
   SHARED_SCENES("Shared scenes", "tool_card_shared_scenes"),
   LOGS("Logs", "tool_card_logs"),
+  MY_DATA("My data", "home_my_data_card"),
+  MY_SCRIPTS("My scripts", "home_my_scripts_card"),
 }
 
 @Serializable
@@ -171,6 +173,53 @@ data class MacroTemplateItem(
 )
 
 @Serializable
+data class DefaultDataField(
+  val id: String = UUID.randomUUID().toString(),
+  val label: String,
+  val value: String,
+)
+
+@Serializable
+data class DefaultDataProfile(
+  val id: String = UUID.randomUUID().toString(),
+  val name: String,
+  val fields: List<DefaultDataField> = emptyList(),
+  val createdAtMs: Long = System.currentTimeMillis(),
+)
+
+@Serializable
+data class GroupDataEntry(
+  val id: String = UUID.randomUUID().toString(),
+  val value: String,
+  val label: String = "",
+  val isEnabled: Boolean = true,
+)
+
+@Serializable
+data class DataGroupItem(
+  val id: String = UUID.randomUUID().toString(),
+  val name: String,
+  val entries: List<GroupDataEntry> = emptyList(),
+  val createdAtMs: Long = System.currentTimeMillis(),
+)
+
+@Serializable
+data class GroupDataWorkspace(
+  val id: String = UUID.randomUUID().toString(),
+  val name: String,
+  val groups: List<DataGroupItem> = emptyList(),
+  val createdAtMs: Long = System.currentTimeMillis(),
+)
+
+@Serializable
+data class MyDataBackupPayload(
+  val version: Int = 1,
+  val exportedAtMs: Long = System.currentTimeMillis(),
+  val defaultDataProfiles: List<DefaultDataProfile> = emptyList(),
+  val groupDataWorkspaces: List<GroupDataWorkspace> = emptyList(),
+)
+
+@Serializable
 data class WorkspaceToolsState(
   val initialized: Boolean = false,
   val actionBlocks: List<ActionBlockItem> = emptyList(),
@@ -184,6 +233,8 @@ data class WorkspaceToolsState(
   val widgetTiles: List<HomeWidgetTileItem> = defaultWidgetTiles(),
   val sharedScenes: List<SharedSceneItem> = defaultSharedScenes(),
   val templates: List<MacroTemplateItem> = defaultMacroTemplates(),
+  val defaultDataProfiles: List<DefaultDataProfile> = emptyList(),
+  val groupDataWorkspaces: List<GroupDataWorkspace> = emptyList(),
 )
 
 internal fun defaultNotificationBarConfig(): NotificationBarConfig =

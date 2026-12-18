@@ -103,12 +103,16 @@ import com.example.ui.components.WidgetsSheet
 import com.example.ui.haptics.LocalHapticEngine
 import com.example.ui.haptics.rememberHapticEngine
 import com.example.ui.screens.ActionRecorderScreen
+import com.example.ui.screens.DefaultDataScreen
 import com.example.ui.screens.GesturePickerScreen
 import com.example.ui.screens.GestureStudioMode
+import com.example.ui.screens.GroupEntriesDetailScreen
+import com.example.ui.screens.GroupWorkspaceScreen
 import com.example.ui.screens.LogsScreen
 import com.example.ui.screens.MacroEditorScreen
 import com.example.ui.screens.MacroLibraryScreen
 import com.example.ui.screens.MacrosScreen
+import com.example.ui.screens.MyDataScreen
 import com.example.ui.screens.ScriptsScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TemplatesScreen
@@ -125,6 +129,15 @@ sealed interface PulseRoute {
   @Serializable data object Recorder : PulseRoute
 
   @Serializable data object Scripts : PulseRoute
+
+  @Serializable data object MyData : PulseRoute
+
+  @Serializable data class DefaultDataDetail(val profileId: String) : PulseRoute
+
+  @Serializable data class GroupWorkspaceDetail(val workspaceId: String) : PulseRoute
+
+  @Serializable
+  data class GroupEntriesDetail(val workspaceId: String, val groupId: String) : PulseRoute
 
   @Serializable data object Logs : PulseRoute
 
@@ -395,21 +408,13 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                   }
                 }
                 MacrosScreen(
-                  macros = allMacros,
+                  macroCount = allMacros.size,
+                  scriptsCount = scripts.size,
                   isServiceRunning = isServiceRunning,
                   isAccessibilityActive =
                     isAccessibilityConnected || diagnostics.isAccessibilityActive,
                   runningMacro = runningMacro,
                   workspaceTools = workspaceTools,
-                  stopwatchNowMs = stopwatchNowMs,
-                  logsCount = logs.size,
-                  isRecordingActions = isRecordingActions,
-                  recordedStepsCount = recordedSteps.size,
-                  onToggleMacro = viewModel::toggleMacro,
-                  onRunMacro = viewModel::runMacroNow,
-                  onEditMacro = { id -> navController.navigate(PulseRoute.MacroEditor(id)) },
-                  onDuplicateMacro = viewModel::duplicateMacro,
-                  onDeleteMacro = viewModel::deleteMacro,
                   onToggleEngineService = viewModel::setBackgroundEngineEnabled,
                   onOpenAccessibilitySettings = {
                     runCatching {
@@ -422,6 +427,8 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                   onOpenTool = { tool ->
                     when (tool) {
                       DashboardTool.ADD_MACRO -> openCreateMacro()
+                      DashboardTool.MY_DATA -> navController.navigate(PulseRoute.MyData)
+                      DashboardTool.MY_SCRIPTS -> navController.navigate(PulseRoute.Scripts)
                       DashboardTool.ACTION_RECORDER -> navController.navigate(PulseRoute.Recorder)
                       DashboardTool.LOGS -> navController.navigate(PulseRoute.Logs)
                       else -> viewModel.openToolSheet(tool)
@@ -500,6 +507,114 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                   onRunScript = viewModel::runScriptNow,
                   onSaveScript = { script -> viewModel.saveScript(script) },
                   onDeleteScript = viewModel::deleteScript,
+                  onBack = { navController.popBackStack() },
+                )
+              }
+
+              composable<PulseRoute.MyData> {
+                MyDataScreen(
+                  defaultProfiles = workspaceTools.defaultDataProfiles,
+                  groupWorkspaces = workspaceTools.groupDataWorkspaces,
+                  onOpenDefaultProfile = { profileId ->
+                    navController.navigate(PulseRoute.DefaultDataDetail(profileId))
+                  },
+                  onOpenGroupWorkspace = { workspaceId ->
+                    navController.navigate(PulseRoute.GroupWorkspaceDetail(workspaceId))
+                  },
+                  onCreateDefaultProfile = { profileName ->
+                    viewModel.createDefaultDataProfile(profileName) { created ->
+                      navController.navigate(PulseRoute.DefaultDataDetail(created.id))
+                    }
+                  },
+                  onRenameDefaultProfile = viewModel::renameDefaultDataProfile,
+                  onDeleteDefaultProfile = viewModel::deleteDefaultDataProfile,
+                  onCreateGroupWorkspace = { workspaceName ->
+                    viewModel.createGroupWorkspace(workspaceName) { created ->
+                      navController.navigate(PulseRoute.GroupWorkspaceDetail(created.id))
+                    }
+                  },
+                  onRenameGroupWorkspace = viewModel::renameGroupWorkspace,
+                  onDeleteGroupWorkspace = viewModel::deleteGroupWorkspace,
+                  onExportJson = viewModel::exportMyDataJson,
+                  onImportJson = viewModel::importMyDataJson,
+                  onNotifyMessage = viewModel::showMessage,
+                  onBack = { navController.popBackStack() },
+                )
+              }
+
+              composable<PulseRoute.DefaultDataDetail> { entry ->
+                val args = entry.toRoute<PulseRoute.DefaultDataDetail>()
+                val profile =
+                  workspaceTools.defaultDataProfiles.firstOrNull { it.id == args.profileId }
+                DefaultDataScreen(
+                  profile = profile,
+                  onGenerateAll = { viewModel.generateAllDefaultDataFields(args.profileId) },
+                  onUpsertField = { fieldId, label, value ->
+                    viewModel.upsertDefaultDataField(args.profileId, fieldId, label, value)
+                  },
+                  onDeleteField = { fieldId ->
+                    viewModel.deleteDefaultDataField(args.profileId, fieldId)
+                  },
+                  onCopiedField = viewModel::showMessage,
+                  onBack = { navController.popBackStack() },
+                )
+              }
+
+              composable<PulseRoute.GroupWorkspaceDetail> { entry ->
+                val args = entry.toRoute<PulseRoute.GroupWorkspaceDetail>()
+                val workspace =
+                  workspaceTools.groupDataWorkspaces.firstOrNull { it.id == args.workspaceId }
+                GroupWorkspaceScreen(
+                  workspace = workspace,
+                  onCreateGroup = { groupName ->
+                    viewModel.createDataGroup(args.workspaceId, groupName)
+                  },
+                  onRenameGroup = { groupId, newName ->
+                    viewModel.renameDataGroup(args.workspaceId, groupId, newName)
+                  },
+                  onDeleteGroup = { groupId ->
+                    viewModel.deleteDataGroup(args.workspaceId, groupId)
+                  },
+                  onOpenGroup = { groupId ->
+                    navController.navigate(
+                      PulseRoute.GroupEntriesDetail(
+                        workspaceId = args.workspaceId,
+                        groupId = groupId,
+                      )
+                    )
+                  },
+                  onBack = { navController.popBackStack() },
+                )
+              }
+
+              composable<PulseRoute.GroupEntriesDetail> { entry ->
+                val args = entry.toRoute<PulseRoute.GroupEntriesDetail>()
+                val workspace =
+                  workspaceTools.groupDataWorkspaces.firstOrNull { it.id == args.workspaceId }
+                val group = workspace?.groups?.firstOrNull { it.id == args.groupId }
+                GroupEntriesDetailScreen(
+                  group = group,
+                  onAddEntries = { items ->
+                    viewModel.addGroupEntries(args.workspaceId, args.groupId, items)
+                  },
+                  onUpdateEntry = { entryId, value, label ->
+                    viewModel.updateGroupEntry(args.workspaceId, args.groupId, entryId, value, label)
+                  },
+                  onToggleEntryEnabled = { entryId ->
+                    viewModel.toggleGroupEntryEnabled(args.workspaceId, args.groupId, entryId)
+                  },
+                  onMoveEntry = { entryId, delta ->
+                    viewModel.moveGroupEntry(args.workspaceId, args.groupId, entryId, delta)
+                  },
+                  onDeleteEntry = { entryId ->
+                    viewModel.deleteGroupEntry(args.workspaceId, args.groupId, entryId)
+                  },
+                  onDeduplicate = {
+                    viewModel.deduplicateGroupEntries(args.workspaceId, args.groupId)
+                  },
+                  onSort = { viewModel.sortGroupEntries(args.workspaceId, args.groupId) },
+                  onClearAll = { viewModel.clearGroupEntries(args.workspaceId, args.groupId) },
+                  onNotifyMessage = viewModel::showMessage,
                   onBack = { navController.popBackStack() },
                 )
               }
@@ -822,6 +937,8 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
           DashboardTool.ADD_MACRO,
           DashboardTool.ACTION_RECORDER,
           DashboardTool.LOGS,
+          DashboardTool.MY_DATA,
+          DashboardTool.MY_SCRIPTS,
           null -> Unit
         }
       }
