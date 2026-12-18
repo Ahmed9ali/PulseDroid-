@@ -31,6 +31,9 @@ interface MacroDao {
 
   @Query("DELETE FROM macros WHERE id = :id")
   suspend fun deleteMacroById(id: Long)
+
+  @Query("DELETE FROM macros WHERE name IN (:names)")
+  suspend fun deleteMacrosByNames(names: List<String>)
 }
 
 @Dao

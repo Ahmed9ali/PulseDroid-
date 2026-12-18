@@ -9,14 +9,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,30 +26,34 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.CellTower
+import androidx.compose.material.icons.filled.DataObject
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.ImportExport
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.TouchApp
-import androidx.compose.material.icons.outlined.AccessibilityNew
-import androidx.compose.material.icons.outlined.BatteryChargingFull
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.ViewModule
+import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,28 +66,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
-import com.example.data.preferences.AccountProfile
+import androidx.compose.ui.unit.sp
+import com.example.data.preferences.DashboardTool
+import com.example.data.preferences.WorkspaceToolsState
 import com.example.domain.model.Macro
-import com.example.domain.model.MacroCategory
 import com.example.engine.RunningMacroBanner
-import com.example.engine.SystemDiagnostics
-import com.example.ui.components.AccountStatusCard
 import com.example.ui.components.ExpressiveBlockPill
-import com.example.ui.components.ExpressiveConnectedFilterGroup
 import com.example.ui.components.MacroSplitRunButton
 import com.example.ui.components.PhysicsPressableCard
 import com.example.ui.components.PhysicsSwitch
+import com.example.ui.components.PulseTopAppBar
 import com.example.ui.components.PulsingEngineOrb
 import com.example.ui.haptics.LocalHapticEngine
 import com.example.ui.theme.LocalPulseColors
@@ -97,19 +94,11 @@ import java.util.Locale
 @Composable
 fun MacrosScreen(
   macros: List<Macro>,
-  allMacrosCount: Int,
-  enabledCount: Int,
-  selectedCategory: MacroCategory,
-  searchQuery: String,
   isServiceRunning: Boolean,
-  isAccessibilityConnected: Boolean,
-  diagnostics: SystemDiagnostics,
+  isAccessibilityActive: Boolean,
   runningMacro: RunningMacroBanner?,
-  account: AccountProfile,
-  nowMs: Long,
-  onOpenAccountSheet: () -> Unit,
-  onSelectCategory: (MacroCategory) -> Unit,
-  onSearchQueryChange: (String) -> Unit,
+  workspaceTools: WorkspaceToolsState,
+  stopwatchNowMs: Long,
   onToggleMacro: (Macro, Boolean) -> Unit,
   onRunMacro: (Macro) -> Unit,
   onEditMacro: (Long) -> Unit,
@@ -118,46 +107,58 @@ fun MacrosScreen(
   onDeleteMacro: (Long) -> Unit,
   onToggleEngineService: (Boolean) -> Unit,
   onOpenAccessibilitySettings: () -> Unit,
-  onOpenRecorderTab: () -> Unit,
-  onOpenGestureStudio: () -> Unit,
-  onOpenScriptsTab: () -> Unit,
+  onOpenTool: (DashboardTool) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val haptics = LocalHapticEngine.current
-  val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-  var showSearch by rememberSaveable { mutableStateOf(false) }
+  val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
   Scaffold(
     modifier = modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
     containerColor = MaterialTheme.colorScheme.background,
     topBar = {
-      LargeFlexibleTopAppBar(
-        title = { Text("PulseMacro", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        subtitle = {
-          Text(
-            text =
-              if (isServiceRunning) "Engine Armed • $enabledCount of $allMacrosCount Active"
-              else "Engine Standby • $enabledCount Armed",
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        },
+      PulseTopAppBar(
+        title = "PulseDroid",
+        scrollBehavior = scrollBehavior,
         actions = {
-          IconButton(
+          FilledTonalButton(
             onClick = {
               haptics.click()
-              showSearch = !showSearch
-              if (!showSearch) onSearchQueryChange("")
+              onOpenAccessibilitySettings()
             },
-            modifier = Modifier.testTag("toggle_search_button"),
+            shape = RoundedCornerShape(999.dp),
+            colors =
+              ButtonDefaults.filledTonalButtonColors(
+                containerColor =
+                  if (isAccessibilityActive) MaterialTheme.colorScheme.primaryContainer
+                  else MaterialTheme.colorScheme.errorContainer,
+                contentColor =
+                  if (isAccessibilityActive) MaterialTheme.colorScheme.onPrimaryContainer
+                  else MaterialTheme.colorScheme.onErrorContainer,
+              ),
+            border =
+              BorderStroke(
+                1.dp,
+                if (isAccessibilityActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                else MaterialTheme.colorScheme.error.copy(alpha = 0.45f),
+              ),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.padding(end = 8.dp).testTag("appbar_accessibility_button"),
           ) {
             Icon(
-              imageVector = if (showSearch) Icons.Filled.Close else Icons.Filled.Search,
-              contentDescription = "Search Macros",
+              imageVector = Icons.Filled.AccessibilityNew,
+              contentDescription =
+                if (isAccessibilityActive) "Accessibility On" else "Accessibility Off",
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+              text = if (isAccessibilityActive) "Accessibility On" else "Accessibility Off",
+              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+              maxLines = 1,
             )
           }
         },
-        scrollBehavior = scrollBehavior,
       )
     },
     floatingActionButton = {
@@ -179,55 +180,27 @@ fun MacrosScreen(
       contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 128.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-      item(key = "search_bar") {
+
+      item(key = "engine_hero_card") {
         AnimatedVisibility(
-          visible = showSearch,
+          visible = !isServiceRunning,
           enter = expandVertically(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(),
-          exit = shrinkVertically() + fadeOut(),
+          exit = shrinkVertically(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeOut(),
         ) {
-          OutlinedTextField(
-            value = searchQuery,
-            onValueChange = onSearchQueryChange,
-            modifier = Modifier.fillMaxWidth().testTag("macro_search_input"),
-            placeholder = { Text("Search triggers, actions, or macros...") },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            trailingIcon = {
-              if (searchQuery.isNotEmpty()) {
-                IconButton(onClick = { onSearchQueryChange("") }) {
-                  Icon(Icons.Filled.Close, contentDescription = "Clear search")
-                }
-              }
-            },
-            singleLine = true,
-            shape = MaterialTheme.shapes.large,
+          EngineTelemetryHeroCard(
+            isServiceRunning = isServiceRunning,
+            isRunningMacro = runningMacro != null,
+            onToggleEngineService = onToggleEngineService,
           )
         }
       }
 
-      item(key = "account_card") {
-        AccountStatusCard(
-          account = account,
-          nowMs = nowMs,
-          onOpenAccountSheet = onOpenAccountSheet,
-        )
-      }
-
-      item(key = "engine_hero_card") {
-        EngineTelemetryHeroCard(
-          isServiceRunning = isServiceRunning,
-          isAccessibilityConnected = isAccessibilityConnected,
-          diagnostics = diagnostics,
-          runningMacro = runningMacro,
-          onToggleEngineService = onToggleEngineService,
-          onOpenAccessibilitySettings = onOpenAccessibilitySettings,
-        )
-      }
-
-      item(key = "studio_tools_card") {
-        StudioToolsCard(
-          onOpenRecorderTab = onOpenRecorderTab,
-          onOpenGestureStudio = onOpenGestureStudio,
-          onOpenScriptsTab = onOpenScriptsTab,
+      item(key = "feature_cards_grid") {
+        FeatureDashboardGrid(
+          macroCount = macros.size,
+          workspaceTools = workspaceTools,
+          stopwatchNowMs = stopwatchNowMs,
+          onOpenTool = onOpenTool,
         )
       }
 
@@ -269,42 +242,15 @@ fun MacrosScreen(
         }
       }
 
-      item(key = "category_filter") {
-        Surface(
-          shape = MaterialTheme.shapes.extraLarge,
-          color = MaterialTheme.colorScheme.surfaceContainer,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-          tonalElevation = 1.dp,
-        ) {
-          Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            Text(
-              text = "Macro Categories",
-              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.padding(horizontal = 4.dp),
-            )
-            ExpressiveConnectedFilterGroup(
-              items = MacroCategory.entries,
-              selectedItem = selectedCategory,
-              labelProvider = { it.label },
-              onSelect = onSelectCategory,
-              modifier = Modifier.testTag("category_filter_group"),
-            )
-          }
-        }
-      }
-
-      if (macros.isEmpty()) {
-        item(key = "empty_state") {
-          EmptyMacrosCard(
-            onCreateMacro = onCreateMacro,
-            modifier = Modifier.animateItem(fadeInSpec = spring(), fadeOutSpec = spring()),
+      if (macros.isNotEmpty()) {
+        item(key = "macros_section_header") {
+          Text(
+            text = "Macros (${macros.size})",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp),
           )
         }
-      } else {
         items(items = macros, key = { it.id }) { macro ->
           MacroDashboardCard(
             macro = macro,
@@ -332,184 +278,160 @@ fun MacrosScreen(
 @Composable
 private fun EngineTelemetryHeroCard(
   isServiceRunning: Boolean,
-  isAccessibilityConnected: Boolean,
-  diagnostics: SystemDiagnostics,
-  runningMacro: RunningMacroBanner?,
+  isRunningMacro: Boolean,
   onToggleEngineService: (Boolean) -> Unit,
-  onOpenAccessibilitySettings: () -> Unit,
 ) {
   val haptics = LocalHapticEngine.current
   Surface(
+    onClick = {
+      haptics.toggle(true)
+      onToggleEngineService(true)
+    },
     shape = MaterialTheme.shapes.extraLarge,
     color = MaterialTheme.colorScheme.surfaceContainer,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     tonalElevation = 2.dp,
   ) {
-    Box(modifier = Modifier.fillMaxWidth()) {
-      Image(
-        painter = painterResource(id = R.drawable.img_automation_hero),
-        contentDescription = null,
-        modifier = Modifier.matchParentSize().clip(MaterialTheme.shapes.extraLarge),
-        contentScale = ContentScale.Crop,
-        alpha = 0.14f,
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      PulsingEngineOrb(
+        isEngineActive = isServiceRunning,
+        isRunningMacro = isRunningMacro,
+        alwaysPulse = true,
       )
-      Box(
-        modifier =
-          Modifier.matchParentSize()
-            .background(
-              Brush.verticalGradient(
-                listOf(
-                  MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
-                  MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
-                )
-              )
-            )
+      Text(
+        text = "PulseDroid is currently disabled",
+        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.weight(1f),
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
       )
-
-      Column(
-        modifier = Modifier.fillMaxWidth().padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-      ) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-          PulsingEngineOrb(
-            isEngineActive = isServiceRunning,
-            isRunningMacro = runningMacro != null,
-          )
-          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-              text = if (isServiceRunning) "Background Engine Live" else "Engine Paused",
-              style = MaterialTheme.typography.titleLarge,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-              text =
-                if (isServiceRunning) "Monitoring system triggers & gestures"
-                else "Tap switch to arm background triggers",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-          PhysicsSwitch(
-            checked = isServiceRunning,
-            onCheckedChange = onToggleEngineService,
-            modifier = Modifier.testTag("hero_engine_switch"),
-          )
-        }
-
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          AssistChip(
-            onClick = {
-              haptics.click()
-              onOpenAccessibilitySettings()
-            },
-            label = {
-              Text(
-                if (isAccessibilityConnected) "Accessibility Active" else "Enable Accessibility",
-                maxLines = 1,
-              )
-            },
-            leadingIcon = {
-              Icon(
-                Icons.Outlined.AccessibilityNew,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-              )
-            },
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            colors =
-              AssistChipDefaults.assistChipColors(
-                containerColor =
-                  if (isAccessibilityConnected) MaterialTheme.colorScheme.primaryContainer
-                  else MaterialTheme.colorScheme.surfaceContainerLow
-              ),
-          )
-          AssistChip(
-            onClick = { haptics.tick() },
-            label = {
-              Text(
-                "${diagnostics.batteryPercent}%${if (diagnostics.isCharging) " Charging" else ""}",
-                maxLines = 1,
-              )
-            },
-            leadingIcon = {
-              Icon(
-                Icons.Outlined.BatteryChargingFull,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-              )
-            },
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            colors =
-              AssistChipDefaults.assistChipColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-              ),
-          )
-        }
-      }
+      PhysicsSwitch(
+        checked = isServiceRunning,
+        onCheckedChange = onToggleEngineService,
+        modifier = Modifier.testTag("hero_engine_switch"),
+      )
     }
   }
 }
 
+private data class FeatureCardSpec(
+  val tool: DashboardTool,
+  val icon: ImageVector,
+  val subtitle: String,
+)
+
 @Composable
-private fun StudioToolsCard(
-  onOpenRecorderTab: () -> Unit,
-  onOpenGestureStudio: () -> Unit,
-  onOpenScriptsTab: () -> Unit,
+private fun FeatureDashboardGrid(
+  macroCount: Int,
+  workspaceTools: WorkspaceToolsState,
+  stopwatchNowMs: Long,
+  onOpenTool: (DashboardTool) -> Unit,
 ) {
-  Surface(
-    shape = MaterialTheme.shapes.extraLarge,
-    color = MaterialTheme.colorScheme.surfaceContainer,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    tonalElevation = 1.dp,
+  val runningWatch = workspaceTools.stopwatches.firstOrNull { it.isRunning }
+  val stopwatchSub =
+    if (runningWatch != null) {
+      val secs = (runningWatch.elapsedAt(stopwatchNowMs) / 1000L)
+      String.format(Locale.US, "%02d:%02d running", secs / 60L, secs % 60L)
+    } else {
+      "${workspaceTools.stopwatches.size} timers"
+    }
+
+  val cards =
+    listOf(
+      FeatureCardSpec(
+        tool = DashboardTool.ADD_MACRO,
+        icon = Icons.Filled.AddCircleOutline,
+        subtitle = "$macroCount saved",
+      ),
+      FeatureCardSpec(
+        tool = DashboardTool.ACTION_BLOCK,
+        icon = Icons.Filled.ViewModule,
+        subtitle = "${workspaceTools.actionBlocks.size} blocks",
+      ),
+      FeatureCardSpec(
+        tool = DashboardTool.IMPORT_EXPORT,
+        icon = Icons.Filled.ImportExport,
+        subtitle = "JSON backup",
+      ),
+      FeatureCardSpec(
+        tool = DashboardTool.GLOBAL_VARIABLES,
+        icon = Icons.Filled.DataObject,
+        subtitle = "${workspaceTools.globalVariables.size} vars",
+      ),
+      FeatureCardSpec(
+        tool = DashboardTool.STOP_WATCHES,
+        icon = Icons.Filled.Timer,
+        subtitle = stopwatchSub,
+      ),
+      FeatureCardSpec(
+        tool = DashboardTool.PLUGINS,
+        icon = Icons.Filled.Extension,
+        subtitle = "${workspaceTools.plugins.count { it.isEnabled }}/${workspaceTools.plugins.size} on",
+      ),
+      FeatureCardSpec(
+        tool = DashboardTool.CELL_TOWERS,
+        icon = Icons.Filled.CellTower,
+        subtitle = "${workspaceTools.cellTowers.count { it.isEnabled }} active",
+      ),
+      FeatureCardSpec(
+        tool = DashboardTool.GEO_FENCES,
+        icon = Icons.Filled.LocationOn,
+        subtitle = "${workspaceTools.geoFences.count { it.isEnabled }} zones",
+      ),
+      FeatureCardSpec(
+        tool = DashboardTool.NOTIFICATION_BAR,
+        icon = Icons.Filled.NotificationsActive,
+        subtitle = "${workspaceTools.notificationBar.slots.count { it.isEnabled }} pinned",
+      ),
+      FeatureCardSpec(
+        tool = DashboardTool.REMOTE_CONTROL,
+        icon = Icons.Filled.SettingsRemote,
+        subtitle = if (workspaceTools.remoteControl.isEnabled) "Ready" else "Paused",
+      ),
+      FeatureCardSpec(
+        tool = DashboardTool.WIDGETS,
+        icon = Icons.Filled.Widgets,
+        subtitle = "${workspaceTools.widgetTiles.count { it.isEnabled }} tiles",
+      ),
+      FeatureCardSpec(
+        tool = DashboardTool.SHARED_SCENES,
+        icon = Icons.Filled.Public,
+        subtitle = "${workspaceTools.sharedScenes.size} scenes",
+      ),
+    )
+
+  Column(
+    modifier = Modifier.fillMaxWidth().testTag("feature_cards_grid"),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    Column(
-      modifier = Modifier.fillMaxWidth().padding(14.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-      Text(
-        text = "Automation Studio",
-        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 4.dp),
-      )
+    cards.chunked(3).forEach { rowItems ->
       Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        StudioMiniCard(
-          icon = Icons.Filled.FiberManualRecord,
-          title = "Recorder",
-          onClick = onOpenRecorderTab,
-          modifier = Modifier.weight(1f).testTag("toolbar_recorder"),
-        )
-        StudioMiniCard(
-          icon = Icons.Filled.TouchApp,
-          title = "Gestures",
-          onClick = onOpenGestureStudio,
-          modifier = Modifier.weight(1f).testTag("toolbar_gesture_studio"),
-        )
-        StudioMiniCard(
-          icon = Icons.Filled.Code,
-          title = "Scripts",
-          onClick = onOpenScriptsTab,
-          modifier = Modifier.weight(1f).testTag("toolbar_scripts"),
-        )
+        rowItems.forEach { spec ->
+          FeatureDashboardCard(
+            spec = spec,
+            onClick = { onOpenTool(spec.tool) },
+            modifier = Modifier.weight(1f),
+          )
+        }
+        repeat(3 - rowItems.size) {
+          Spacer(modifier = Modifier.weight(1f))
+        }
       }
     }
   }
 }
 
 @Composable
-private fun StudioMiniCard(
-  icon: ImageVector,
-  title: String,
+private fun FeatureDashboardCard(
+  spec: FeatureCardSpec,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -519,27 +441,48 @@ private fun StudioMiniCard(
       haptics.click()
       onClick()
     },
-    modifier = modifier,
-    shape = RoundedCornerShape(16.dp),
-    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    modifier = modifier.aspectRatio(1f).testTag(spec.tool.testTag),
+    shape = MaterialTheme.shapes.extraLarge,
+    color = MaterialTheme.colorScheme.surfaceContainer,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    tonalElevation = 1.dp,
   ) {
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.Center,
+    Column(
+      modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 8.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.Center,
     ) {
-      Icon(
-        imageVector = icon,
-        contentDescription = title,
-        tint = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.size(18.dp),
-      )
-      Spacer(Modifier.width(6.dp))
+      Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        modifier = Modifier.size(34.dp),
+      ) {
+        Icon(
+          imageVector = spec.icon,
+          contentDescription = spec.tool.label,
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.padding(7.dp),
+        )
+      }
+      Spacer(Modifier.height(6.dp))
       Text(
-        text = title,
-        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+        text = spec.tool.label,
+        style =
+          MaterialTheme.typography.labelMedium.copy(
+            fontWeight = FontWeight.SemiBold,
+            lineHeight = 14.sp,
+          ),
         color = MaterialTheme.colorScheme.onSurface,
+        textAlign = TextAlign.Center,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Spacer(Modifier.height(2.dp))
+      Text(
+        text = spec.subtitle,
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
@@ -732,47 +675,6 @@ private fun MacroDashboardCard(
             contentDescription = if (isExp) "Collapse details" else "Expand details",
           )
         }
-      }
-    }
-  }
-}
-
-@Composable
-private fun EmptyMacrosCard(onCreateMacro: () -> Unit, modifier: Modifier = Modifier) {
-  Surface(
-    modifier = modifier.fillMaxWidth(),
-    shape = MaterialTheme.shapes.extraLarge,
-    color = MaterialTheme.colorScheme.surfaceContainer,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-  ) {
-    Column(
-      modifier = Modifier.fillMaxWidth().padding(28.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-      Image(
-        painter = painterResource(id = R.drawable.img_empty_macros),
-        contentDescription = "No matching macros",
-        modifier = Modifier.fillMaxWidth().height(180.dp).clip(MaterialTheme.shapes.large),
-        contentScale = ContentScale.Crop,
-      )
-      Text(
-        text = "No matching macros yet",
-        style = MaterialTheme.typography.titleLarge,
-        color = MaterialTheme.colorScheme.onSurface,
-      )
-      Text(
-        text = "Combine system triggers, recorded UI gestures, and PulseScripts into your own automation.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-      androidx.compose.material3.Button(
-        onClick = onCreateMacro,
-        modifier = Modifier.testTag("empty_create_macro_btn"),
-      ) {
-        Icon(Icons.Filled.Add, contentDescription = null)
-        Spacer(Modifier.width(8.dp))
-        Text("Build First Macro")
       }
     }
   }

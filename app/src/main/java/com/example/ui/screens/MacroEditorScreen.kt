@@ -39,7 +39,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -74,6 +73,7 @@ import com.example.domain.model.MacroTrigger
 import com.example.domain.model.TriggerType
 import com.example.ui.components.ExpressiveConnectedFilterGroup
 import com.example.ui.components.PhysicsPressableCard
+import com.example.ui.components.PulseTopAppBar
 import com.example.ui.haptics.LocalHapticEngine
 import com.example.ui.theme.LocalPulseColors
 import java.util.UUID
@@ -182,10 +182,10 @@ fun MacroEditorScreen(
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
+    containerColor = MaterialTheme.colorScheme.background,
     topBar = {
-      MediumFlexibleTopAppBar(
-        title = { Text(if (initialMacro == null) "New Macro" else "Edit Macro") },
-        subtitle = { Text("${triggers.size} triggers • ${actions.size} actions") },
+      PulseTopAppBar(
+        title = if (initialMacro == null) "New Macro" else "Edit Macro",
         navigationIcon = {
           IconButton(
             onClick = {

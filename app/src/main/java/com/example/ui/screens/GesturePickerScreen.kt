@@ -31,7 +31,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -57,6 +56,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.ui.components.ExpressiveConnectedFilterGroup
+import com.example.ui.components.PulseTopAppBar
 import com.example.ui.haptics.LocalHapticEngine
 import com.example.ui.theme.CodeTextStyle
 import kotlin.math.roundToInt
@@ -122,10 +122,10 @@ fun GesturePickerScreen(
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
+    containerColor = MaterialTheme.colorScheme.background,
     topBar = {
-      MediumFlexibleTopAppBar(
-        title = { Text("Gesture & Tap Studio") },
-        subtitle = { Text("Screen space: ${screenW.toInt()} × ${screenH.toInt()} px") },
+      PulseTopAppBar(
+        title = "Gesture & Tap Studio",
         navigationIcon = {
           IconButton(
             onClick = {

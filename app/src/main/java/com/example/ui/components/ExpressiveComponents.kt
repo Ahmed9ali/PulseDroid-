@@ -121,6 +121,7 @@ fun PulsingEngineOrb(
   isEngineActive: Boolean,
   isRunningMacro: Boolean,
   modifier: Modifier = Modifier,
+  alwaysPulse: Boolean = false,
 ) {
   val infiniteTransition = rememberInfiniteTransition(label = "engine_orb_pulse")
   val pulseScale by
@@ -141,6 +142,7 @@ fun PulsingEngineOrb(
         when {
           isRunningMacro -> MaterialTheme.colorScheme.tertiary
           isEngineActive -> MaterialTheme.colorScheme.primary
+          alwaysPulse -> MaterialTheme.colorScheme.error
           else -> MaterialTheme.colorScheme.outline
         },
       animationSpec = spring(stiffness = Spring.StiffnessLow),
@@ -148,7 +150,7 @@ fun PulsingEngineOrb(
     )
 
   Box(modifier = modifier.size(56.dp), contentAlignment = Alignment.Center) {
-    if (isEngineActive || isRunningMacro) {
+    if (isEngineActive || isRunningMacro || alwaysPulse) {
       Canvas(modifier = Modifier.size(56.dp).scale(pulseScale)) {
         drawCircle(
           color = orbColor.copy(alpha = 0.22f),

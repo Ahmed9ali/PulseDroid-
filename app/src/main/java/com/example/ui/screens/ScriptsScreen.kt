@@ -37,7 +37,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -58,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.CustomScript
 import com.example.ui.components.PhysicsPressableCard
+import com.example.ui.components.PulseTopAppBar
 import com.example.ui.haptics.LocalHapticEngine
 import com.example.ui.theme.CodeTextStyle
 import com.example.ui.theme.LocalPulseColors
@@ -87,7 +87,7 @@ fun ScriptsScreen(
 ) {
   val haptics = LocalHapticEngine.current
   val pulseColors = LocalPulseColors.current
-  val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+  val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
   var editingScript by remember { mutableStateOf<CustomScript?>(null) }
   var draftName by remember(editingScript?.id) { mutableStateOf(editingScript?.name ?: "") }
@@ -103,9 +103,8 @@ fun ScriptsScreen(
     modifier = modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
     containerColor = MaterialTheme.colorScheme.background,
     topBar = {
-      LargeFlexibleTopAppBar(
-        title = { Text("PulseScript Studio", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        subtitle = { Text("${scripts.size} custom automation scripts") },
+      PulseTopAppBar(
+        title = "PulseScript Studio",
         scrollBehavior = scrollBehavior,
       )
     },

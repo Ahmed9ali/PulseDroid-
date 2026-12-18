@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -56,6 +55,7 @@ import com.example.data.preferences.UserPreferences
 import com.example.engine.SystemDiagnostics
 import com.example.ui.components.ExpressiveConnectedFilterGroup
 import com.example.ui.components.PhysicsSwitch
+import com.example.ui.components.PulseTopAppBar
 import com.example.ui.haptics.LocalHapticEngine
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -78,7 +78,7 @@ fun SettingsScreen(
 ) {
   val context = LocalContext.current
   val haptics = LocalHapticEngine.current
-  val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+  val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
   val notifPermissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -97,9 +97,8 @@ fun SettingsScreen(
     modifier = modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
     containerColor = MaterialTheme.colorScheme.background,
     topBar = {
-      LargeFlexibleTopAppBar(
-        title = { Text("Engine & Settings", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        subtitle = { Text("System permissions, theme & tactile physics") },
+      PulseTopAppBar(
+        title = "Engine & Settings",
         scrollBehavior = scrollBehavior,
       )
     },

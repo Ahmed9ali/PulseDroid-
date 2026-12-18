@@ -3,22 +3,33 @@ package com.example
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
@@ -32,6 +43,7 @@ import androidx.compose.material.icons.outlined.FiberManualRecord
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
@@ -66,6 +78,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.example.data.preferences.DashboardTool
 import com.example.domain.model.ActionType
 import com.example.domain.model.Macro
 import com.example.domain.model.MacroAction
@@ -73,6 +86,18 @@ import com.example.domain.model.MacroCategory
 import com.example.domain.model.MacroTrigger
 import com.example.domain.model.TriggerType
 import com.example.ui.components.AccountAndPremiumSheet
+import com.example.ui.components.AccountStatusCard
+import com.example.ui.components.ActionBlockSheet
+import com.example.ui.components.CellTowersSheet
+import com.example.ui.components.GeoFencesSheet
+import com.example.ui.components.GlobalVariablesSheet
+import com.example.ui.components.ImportExportSheet
+import com.example.ui.components.NotificationBarSheet
+import com.example.ui.components.PluginsSheet
+import com.example.ui.components.RemoteControlSheet
+import com.example.ui.components.SharedScenesSheet
+import com.example.ui.components.StopWatchesSheet
+import com.example.ui.components.WidgetsSheet
 import com.example.ui.haptics.LocalHapticEngine
 import com.example.ui.haptics.rememberHapticEngine
 import com.example.ui.screens.ActionRecorderScreen
@@ -138,7 +163,10 @@ private val TOP_TABS =
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    enableEdgeToEdge()
+    enableEdgeToEdge(
+      statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+      navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+    )
     setContent { PulseMacroRoot() }
   }
 }
@@ -150,8 +178,6 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
 
   val allMacros by viewModel.allMacros.collectAsStateWithLifecycle()
   val filteredMacros by viewModel.filteredMacros.collectAsStateWithLifecycle()
-  val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
-  val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
   val scripts by viewModel.scripts.collectAsStateWithLifecycle()
   val logs by viewModel.executionLogs.collectAsStateWithLifecycle()
   val diagnostics by viewModel.diagnostics.collectAsStateWithLifecycle()
@@ -167,6 +193,10 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
   val accountProfile by viewModel.accountProfile.collectAsStateWithLifecycle()
   val nowMs by viewModel.nowMs.collectAsStateWithLifecycle()
   val showAccountSheet by viewModel.showAccountSheet.collectAsStateWithLifecycle()
+  val workspaceTools by viewModel.workspaceTools.collectAsStateWithLifecycle()
+  val stopwatchNowMs by viewModel.stopwatchNowMs.collectAsStateWithLifecycle()
+  val activeToolSheet by viewModel.activeToolSheet.collectAsStateWithLifecycle()
+  val exportedJson by viewModel.exportedJson.collectAsStateWithLifecycle()
   val snackbarMsg by viewModel.snackbarMessage.collectAsStateWithLifecycle()
 
   val context = LocalContext.current
@@ -224,6 +254,7 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
         val useRail = maxWidth >= 600.dp
 
         Scaffold(
+          contentWindowInsets = WindowInsets(0, 0, 0, 0),
           snackbarHost = {
             SnackbarHost(
               hostState = snackbarHostState,
@@ -240,29 +271,54 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
             )
           },
           bottomBar = {
-            if (isTopTab && !useRail) {
-              NavigationBar {
-                TOP_TABS.forEach { tab ->
-                  val selected = currentDestination?.hasRoute(tab.route::class) == true
-                  NavigationBarItem(
-                    selected = selected,
-                    onClick = {
-                      haptics.tick()
-                      navController.navigate(tab.route) {
-                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                        launchSingleTop = true
-                        restoreState = true
-                      }
-                    },
-                    icon = {
-                      Icon(
-                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                        contentDescription = tab.label,
+            if (isTopTab) {
+              Column(modifier = Modifier.fillMaxWidth()) {
+                AnimatedVisibility(
+                  visible = !accountProfile.isPremium,
+                  enter = expandVertically() + fadeIn(),
+                  exit = shrinkVertically() + fadeOut(),
+                ) {
+                  Box(
+                    modifier =
+                      Modifier.fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.background)
+                        .then(if (useRail) Modifier.navigationBarsPadding() else Modifier)
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                  ) {
+                    AccountStatusCard(
+                      account = accountProfile,
+                      nowMs = nowMs,
+                      onOpenAccountSheet = viewModel::openAccountSheet,
+                    )
+                  }
+                }
+                if (!useRail) {
+                  NavigationBar {
+                    TOP_TABS.forEach { tab ->
+                      val selected = currentDestination?.hasRoute(tab.route::class) == true
+                      NavigationBarItem(
+                        selected = selected,
+                        onClick = {
+                          haptics.tick()
+                          navController.navigate(tab.route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                              saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                          }
+                        },
+                        icon = {
+                          Icon(
+                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                            contentDescription = tab.label,
+                          )
+                        },
+                        label = { Text(tab.label) },
+                        modifier = Modifier.testTag(tab.testTag),
                       )
-                    },
-                    label = { Text(tab.label) },
-                    modifier = Modifier.testTag(tab.testTag),
-                  )
+                    }
+                  }
                 }
               }
             }
@@ -316,32 +372,25 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
               },
             ) {
               composable<PulseRoute.Macros> {
+                val openCreateMacro = {
+                  if (accountProfile.isTrialExpired(nowMs)) {
+                    viewModel.openAccountSheet()
+                  } else {
+                    navController.navigate(PulseRoute.MacroEditor(-1L))
+                  }
+                }
                 MacrosScreen(
                   macros = filteredMacros,
-                  allMacrosCount = allMacros.size,
-                  enabledCount = allMacros.count { it.isEnabled },
-                  selectedCategory = selectedCategory,
-                  searchQuery = searchQuery,
                   isServiceRunning = isServiceRunning,
-                  isAccessibilityConnected =
+                  isAccessibilityActive =
                     isAccessibilityConnected || diagnostics.isAccessibilityActive,
-                  diagnostics = diagnostics,
                   runningMacro = runningMacro,
-                  account = accountProfile,
-                  nowMs = nowMs,
-                  onOpenAccountSheet = viewModel::openAccountSheet,
-                  onSelectCategory = viewModel::selectCategory,
-                  onSearchQueryChange = viewModel::updateSearchQuery,
+                  workspaceTools = workspaceTools,
+                  stopwatchNowMs = stopwatchNowMs,
                   onToggleMacro = viewModel::toggleMacro,
                   onRunMacro = viewModel::runMacroNow,
                   onEditMacro = { id -> navController.navigate(PulseRoute.MacroEditor(id)) },
-                  onCreateMacro = {
-                    if (accountProfile.isTrialExpired(nowMs)) {
-                      viewModel.openAccountSheet()
-                    } else {
-                      navController.navigate(PulseRoute.MacroEditor(-1L))
-                    }
-                  },
+                  onCreateMacro = openCreateMacro,
                   onDuplicateMacro = viewModel::duplicateMacro,
                   onDeleteMacro = viewModel::deleteMacro,
                   onToggleEngineService = viewModel::setBackgroundEngineEnabled,
@@ -353,21 +402,11 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                       )
                     }
                   },
-                  onOpenRecorderTab = {
-                    navController.navigate(PulseRoute.Recorder) {
-                      popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                      launchSingleTop = true
-                      restoreState = true
-                    }
-                  },
-                  onOpenGestureStudio = {
-                    navController.navigate(PulseRoute.GestureStudio(returnToEditor = false))
-                  },
-                  onOpenScriptsTab = {
-                    navController.navigate(PulseRoute.Scripts) {
-                      popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                      launchSingleTop = true
-                      restoreState = true
+                  onOpenTool = { tool ->
+                    if (tool == DashboardTool.ADD_MACRO) {
+                      openCreateMacro()
+                    } else {
+                      viewModel.openToolSheet(tool)
                     }
                   },
                 )
@@ -563,6 +602,138 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
             onSignOut = viewModel::signOutAccount,
             onDismiss = viewModel::dismissAccountSheet,
           )
+        }
+
+        when (activeToolSheet) {
+          DashboardTool.ACTION_BLOCK -> {
+            ActionBlockSheet(
+              blocks = workspaceTools.actionBlocks,
+              onRunBlock = viewModel::runActionBlock,
+              onAddBlock = viewModel::addActionBlock,
+              onDeleteBlock = viewModel::deleteActionBlock,
+              onOpenRecorder = {
+                navController.navigate(PulseRoute.Recorder) {
+                  popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                  launchSingleTop = true
+                  restoreState = true
+                }
+              },
+              onOpenGestureStudio = {
+                navController.navigate(PulseRoute.GestureStudio(returnToEditor = false))
+              },
+              onOpenScripts = {
+                navController.navigate(PulseRoute.Scripts) {
+                  popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                  launchSingleTop = true
+                  restoreState = true
+                }
+              },
+              onDismiss = viewModel::dismissToolSheet,
+            )
+          }
+          DashboardTool.IMPORT_EXPORT -> {
+            ImportExportSheet(
+              macroCount = allMacros.size,
+              exportedJson = exportedJson,
+              onRefreshExport = viewModel::refreshExportJson,
+              onImportJson = viewModel::importMacrosFromJson,
+              onDismiss = viewModel::dismissToolSheet,
+            )
+          }
+          DashboardTool.GLOBAL_VARIABLES -> {
+            GlobalVariablesSheet(
+              variables = workspaceTools.globalVariables,
+              onSaveVariable = viewModel::upsertGlobalVariable,
+              onDeleteVariable = viewModel::deleteGlobalVariable,
+              onDismiss = viewModel::dismissToolSheet,
+            )
+          }
+          DashboardTool.STOP_WATCHES -> {
+            StopWatchesSheet(
+              stopwatches = workspaceTools.stopwatches,
+              nowMs = stopwatchNowMs,
+              onAddStopwatch = viewModel::addStopwatch,
+              onToggleStopwatch = viewModel::toggleStopwatch,
+              onResetStopwatch = viewModel::resetStopwatch,
+              onDeleteStopwatch = viewModel::deleteStopwatch,
+              onDismiss = viewModel::dismissToolSheet,
+            )
+          }
+          DashboardTool.PLUGINS -> {
+            PluginsSheet(
+              plugins = workspaceTools.plugins,
+              onTogglePlugin = viewModel::togglePlugin,
+              onDismiss = viewModel::dismissToolSheet,
+            )
+          }
+          DashboardTool.CELL_TOWERS -> {
+            CellTowersSheet(
+              groups = workspaceTools.cellTowers,
+              onAddGroup = viewModel::addCellTowerGroup,
+              onToggleEnabled = viewModel::toggleCellTowerGroup,
+              onToggleZoneState = viewModel::toggleCellTowerState,
+              onDeleteGroup = viewModel::deleteCellTowerGroup,
+              onDismiss = viewModel::dismissToolSheet,
+            )
+          }
+          DashboardTool.GEO_FENCES -> {
+            GeoFencesSheet(
+              zones = workspaceTools.geoFences,
+              onAddZone = viewModel::addGeoFence,
+              onToggleEnabled = viewModel::toggleGeoFence,
+              onTogglePresence = viewModel::toggleGeoFencePresence,
+              onDeleteZone = viewModel::deleteGeoFence,
+              onDismiss = viewModel::dismissToolSheet,
+            )
+          }
+          DashboardTool.NOTIFICATION_BAR -> {
+            NotificationBarSheet(
+              config = workspaceTools.notificationBar,
+              macros = allMacros,
+              onUpdateConfig = viewModel::updateNotificationBarConfig,
+              onAddSlot = viewModel::addNotificationBarSlot,
+              onToggleSlot = viewModel::toggleNotificationBarSlot,
+              onDeleteSlot = viewModel::deleteNotificationBarSlot,
+              onPreviewNotification = viewModel::previewNotificationBar,
+              onDismiss = viewModel::dismissToolSheet,
+            )
+          }
+          DashboardTool.REMOTE_CONTROL -> {
+            RemoteControlSheet(
+              config = workspaceTools.remoteControl,
+              macros = allMacros,
+              onToggleEnabled = viewModel::setRemoteControlEnabled,
+              onTogglePin = viewModel::setRemoteRequirePin,
+              onRegenerateToken = viewModel::regenerateRemoteToken,
+              onAddCommand = viewModel::addRemoteCommand,
+              onTriggerCommand = viewModel::triggerRemoteCommand,
+              onDeleteCommand = viewModel::deleteRemoteCommand,
+              onDismiss = viewModel::dismissToolSheet,
+            )
+          }
+          DashboardTool.WIDGETS -> {
+            WidgetsSheet(
+              tiles = workspaceTools.widgetTiles,
+              macros = allMacros,
+              onAddTile = viewModel::addWidgetTile,
+              onToggleTile = viewModel::toggleWidgetTile,
+              onTriggerTile = viewModel::triggerWidgetTile,
+              onDeleteTile = viewModel::deleteWidgetTile,
+              onDismiss = viewModel::dismissToolSheet,
+            )
+          }
+          DashboardTool.SHARED_SCENES -> {
+            SharedScenesSheet(
+              scenes = workspaceTools.sharedScenes,
+              macros = allMacros,
+              onInstallScene = viewModel::installSharedScene,
+              onRunScenePreview = viewModel::runSharedScenePreview,
+              onShareMacroAsScene = viewModel::shareMacroAsScene,
+              onDismiss = viewModel::dismissToolSheet,
+            )
+          }
+          DashboardTool.ADD_MACRO,
+          null -> Unit
         }
       }
     }

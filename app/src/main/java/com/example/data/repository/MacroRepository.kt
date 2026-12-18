@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import android.content.Context
 import com.example.data.local.AppDatabase
 import com.example.data.local.StarterCatalog
 import com.example.data.local.toEntity
@@ -11,7 +12,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-class MacroRepository(private val database: AppDatabase) {
+class MacroRepository(
+  private val database: AppDatabase,
+  private val context: Context? = null,
+) {
   private val macroDao = database.macroDao()
   private val scriptDao = database.scriptDao()
   private val logDao = database.executionLogDao()
@@ -31,10 +35,10 @@ class MacroRepository(private val database: AppDatabase) {
     if (seeded) return
     seedMutex.withLock {
       if (seeded) return
-      if (macroDao.countMacros() == 0) {
-        val now = System.currentTimeMillis()
-        StarterCatalog.starterMacros(now).forEach { macro -> macroDao.upsertMacro(macro.toEntity()) }
-        StarterCatalog.starterLogs(now).forEach { log -> logDao.insertLog(log.toEntity()) }
+      val prefs = context?.getSharedPreferences("pulsemacro_migrations", Context.MODE_PRIVATE)
+      if (prefs != null && !prefs.getBoolean("removed_starter_macros_v1", false)) {
+        macroDao.deleteMacrosByNames(StarterCatalog.starterMacroNames)
+        prefs.edit().putBoolean("removed_starter_macros_v1", true).apply()
       }
       if (scriptDao.countScripts() == 0) {
         StarterCatalog.starterScripts().forEach { script -> scriptDao.upsertScript(script.toEntity()) }

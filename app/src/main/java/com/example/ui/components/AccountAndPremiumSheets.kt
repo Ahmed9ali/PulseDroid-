@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -87,16 +88,16 @@ fun AccountStatusCard(
       ),
   ) {
     Column(
-      modifier = Modifier.fillMaxWidth().padding(18.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         Surface(
-          modifier = Modifier.size(46.dp),
+          modifier = Modifier.size(40.dp),
           shape = CircleShape,
           color =
             if (isExpired) MaterialTheme.colorScheme.errorContainer
@@ -115,87 +116,70 @@ fun AccountStatusCard(
               tint =
                 if (isExpired) MaterialTheme.colorScheme.onErrorContainer
                 else MaterialTheme.colorScheme.primary,
-              modifier = Modifier.size(24.dp),
+              modifier = Modifier.size(20.dp),
             )
           }
         }
 
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            Text(
-              text =
-                if (account.hasAccount) account.fullName else "Create Account (2 Days Free)",
-              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-              color = MaterialTheme.colorScheme.onSurface,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.weight(1f, fill = false),
-            )
-          }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+          Text(
+            text =
+              when {
+                account.hasAccount -> "${account.fullName} • Free Trial"
+                isExpired -> "2-Day Free Trial Ended"
+                else -> "2-Day Free Trial • Go Pro"
+              },
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
           Text(
             text =
               when {
                 isPremium -> "${account.roleType.label} • ${account.formattedTrialCountdown(nowMs)}"
-                isExpired -> "2-day free trial ended — Premium purchase required"
-                account.hasAccount ->
-                  "${account.email.ifBlank { account.roleType.label }} • ${account.formattedTrialCountdown(nowMs)}"
-                else -> "Start your 2-day free trial, then unlock Premium"
+                isExpired -> "Purchase Pro to keep automations running"
+                else -> account.formattedTrialCountdown(nowMs)
               },
             style = MaterialTheme.typography.bodySmall,
             color =
               if (isExpired) MaterialTheme.colorScheme.error
               else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
         }
 
-        if (isPremium) {
-          Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.primaryContainer,
-          ) {
-            Text(
-              text = "PRO",
-              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-              color = MaterialTheme.colorScheme.onPrimaryContainer,
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            )
-          }
-        } else {
-          Button(
-            onClick = {
-              haptics.click()
-              onOpenAccountSheet()
-            },
-            colors =
-              if (isExpired)
-                ButtonDefaults.buttonColors(
-                  containerColor = MaterialTheme.colorScheme.error,
-                  contentColor = MaterialTheme.colorScheme.onError,
-                )
-              else ButtonDefaults.buttonColors(),
-            modifier = Modifier.testTag("account_card_action_btn"),
-          ) {
-            Text(
-              text =
-                when {
-                  isExpired -> "Upgrade"
-                  !account.hasAccount -> "Create"
-                  else -> "Plan"
-                }
-            )
-          }
+        Button(
+          onClick = {
+            haptics.click()
+            onOpenAccountSheet()
+          },
+          contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+          colors =
+            if (isExpired)
+              ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.error,
+                contentColor = MaterialTheme.colorScheme.onError,
+              )
+            else ButtonDefaults.buttonColors(),
+          modifier = Modifier.testTag("account_card_action_btn"),
+        ) {
+          Text(
+            text =
+              when {
+                isExpired -> "Upgrade"
+                !account.hasAccount -> "Go Pro"
+                else -> "Upgrade"
+              }
+          )
         }
       }
 
       if (!isPremium) {
         LinearProgressIndicator(
           progress = { account.trialProgressFraction(nowMs) },
-          modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
+          modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(4.dp)),
           color =
             if (isExpired) MaterialTheme.colorScheme.error
             else MaterialTheme.colorScheme.primary,

@@ -1,7 +1,7 @@
 <resources>
-    <string name="app_name">PulseMacro</string>
-    <string name="accessibility_service_label">PulseMacro UI &amp; Gesture Engine</string>
-    <string name="accessibility_service_description">Allows PulseMacro to detect app launches and screen events, perform automated screen taps, swipes, text entry, and system navigation actions when your macros run.</string>
+    <string name="app_name">PulseDroid</string>
+    <string name="accessibility_service_label">PulseDroid UI &amp; Gesture Engine</string>
+    <string name="accessibility_service_description">Allows PulseDroid to detect app launches and screen events, perform automated screen taps, swipes, text entry, and system navigation actions when your macros run.</string>
     <string name="notification_channel_engine_name">Automation Engine</string>
     <string name="notification_channel_engine_desc">Keeps background triggers and scheduled macros active reliably.</string>
     <string name="notification_channel_alerts_name">Macro Alerts</string>

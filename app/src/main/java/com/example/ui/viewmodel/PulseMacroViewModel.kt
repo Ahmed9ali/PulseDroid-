@@ -6,18 +6,30 @@ import androidx.lifecycle.viewModelScope
 import com.example.PulseApplication
 import com.example.data.preferences.AccountProfile
 import com.example.data.preferences.AccountRoleType
+import com.example.data.preferences.ActionBlockItem
+import com.example.data.preferences.DashboardTool
+import com.example.data.preferences.GlobalVarType
+import com.example.data.preferences.HomeWidgetTileItem
 import com.example.data.preferences.PremiumPackage
+import com.example.data.preferences.RemoteCommandItem
+import com.example.data.preferences.SharedSceneItem
 import com.example.data.preferences.ThemeMode
 import com.example.data.preferences.UserPreferences
+import com.example.data.preferences.WorkspaceToolsState
+import com.example.domain.model.ActionType
 import com.example.domain.model.CustomScript
 import com.example.domain.model.ExecutionLog
 import com.example.domain.model.Macro
+import com.example.domain.model.MacroAction
 import com.example.domain.model.MacroCategory
+import com.example.domain.model.MacroTrigger
+import com.example.domain.model.TriggerType
 import com.example.engine.PulseAccessibilityService
 import com.example.engine.PulseAutomationService
 import com.example.engine.RunningMacroBanner
 import com.example.engine.ScriptExecutionResult
 import com.example.engine.SystemDiagnostics
+import java.util.UUID
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,6 +39,16 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class PulseMacroBackup(
+  val version: Int = 1,
+  val exportedAt: Long = System.currentTimeMillis(),
+  val macros: List<Macro> = emptyList(),
+)
 
 data class ScriptConsoleState(
   val isRunning: Boolean = false,
@@ -38,7 +60,14 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   private val repository = app.macroRepository
   private val prefsRepo = app.preferencesRepository
   private val accountRepo = app.accountRepository
+  private val toolsRepo = app.workspaceToolsRepository
   private val engine = app.automationEngine
+
+  private val backupJson = Json {
+    prettyPrint = true
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+  }
 
   private val _selectedCategory = MutableStateFlow(MacroCategory.ALL)
   val selectedCategory: StateFlow<MacroCategory> = _selectedCategory.asStateFlow()
@@ -86,11 +115,27 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
       AccountProfile(),
     )
 
+  val workspaceTools: StateFlow<WorkspaceToolsState> =
+    toolsRepo.stateFlow.stateIn(
+      viewModelScope,
+      SharingStarted.WhileSubscribed(5000),
+      WorkspaceToolsState(),
+    )
+
   private val _nowMs = MutableStateFlow(System.currentTimeMillis())
   val nowMs: StateFlow<Long> = _nowMs.asStateFlow()
 
+  private val _stopwatchNowMs = MutableStateFlow(System.currentTimeMillis())
+  val stopwatchNowMs: StateFlow<Long> = _stopwatchNowMs.asStateFlow()
+
   private val _showAccountSheet = MutableStateFlow(false)
   val showAccountSheet: StateFlow<Boolean> = _showAccountSheet.asStateFlow()
+
+  private val _activeToolSheet = MutableStateFlow<DashboardTool?>(null)
+  val activeToolSheet: StateFlow<DashboardTool?> = _activeToolSheet.asStateFlow()
+
+  private val _exportedJson = MutableStateFlow("")
+  val exportedJson: StateFlow<String> = _exportedJson.asStateFlow()
 
   val runningMacro: StateFlow<RunningMacroBanner?> = engine.runningMacro
   val lastRunOutcome: StateFlow<ExecutionLog?> = engine.lastRunOutcome
@@ -118,6 +163,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
     viewModelScope.launch {
       repository.ensureSeeded()
       accountRepo.ensureTrialInitialized()
+      toolsRepo.ensureSeeded()
       prefsRepo.preferences.collect { prefs ->
         if (prefs.backgroundEngineEnabled && !PulseAutomationService.isRunning.value) {
           runCatching { PulseAutomationService.start(app) }
@@ -128,6 +174,19 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
       while (isActive) {
         _nowMs.value = System.currentTimeMillis()
         delay(30_000L)
+      }
+    }
+    viewModelScope.launch {
+      while (isActive) {
+        if (
+          _activeToolSheet.value == DashboardTool.STOP_WATCHES ||
+            workspaceTools.value.stopwatches.any { it.isRunning }
+        ) {
+          _stopwatchNowMs.value = System.currentTimeMillis()
+          delay(250L)
+        } else {
+          delay(1000L)
+        }
       }
     }
   }
@@ -402,6 +461,397 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
       accountRepo.signOutAccount()
       _nowMs.value = System.currentTimeMillis()
       _snackbarMessage.value = "Signed out of account"
+    }
+  }
+
+  fun openToolSheet(tool: DashboardTool) {
+    if (tool == DashboardTool.IMPORT_EXPORT) {
+      refreshExportJson()
+    }
+    if (tool == DashboardTool.STOP_WATCHES) {
+      _stopwatchNowMs.value = System.currentTimeMillis()
+    }
+    _activeToolSheet.value = tool
+  }
+
+  fun dismissToolSheet() {
+    _activeToolSheet.value = null
+  }
+
+  fun refreshExportJson(): String {
+    val payload = backupJson.encodeToString(PulseMacroBackup(macros = allMacros.value))
+    _exportedJson.value = payload
+    return payload
+  }
+
+  fun importMacrosFromJson(rawJson: String): Boolean {
+    val trimmed = rawJson.trim()
+    if (trimmed.isBlank()) {
+      _snackbarMessage.value = "Paste or select macro JSON to import"
+      return false
+    }
+    val parsedMacros: List<Macro> =
+      runCatching { backupJson.decodeFromString<PulseMacroBackup>(trimmed).macros }
+        .recoverCatching { backupJson.decodeFromString<List<Macro>>(trimmed) }
+        .recoverCatching { listOf(backupJson.decodeFromString<Macro>(trimmed)) }
+        .getOrElse {
+          _snackbarMessage.value = "Invalid macro JSON format"
+          return false
+        }
+    if (parsedMacros.isEmpty()) {
+      _snackbarMessage.value = "No macros found in backup JSON"
+      return false
+    }
+    viewModelScope.launch {
+      val now = System.currentTimeMillis()
+      parsedMacros.forEach { macro ->
+        repository.saveMacro(
+          macro.copy(id = 0L, runCount = 0, lastRunAt = null, createdAt = now, updatedAt = now)
+        )
+      }
+      refreshExportJson()
+      _snackbarMessage.value = "Imported ${parsedMacros.size} macro(s)"
+    }
+    return true
+  }
+
+  fun addActionBlock(name: String, description: String) {
+    viewModelScope.launch {
+      val defaultActions =
+        listOf(
+          MacroAction(
+            id = UUID.randomUUID().toString(),
+            type = ActionType.HAPTIC_VIBRATE,
+            label = "Haptic Pulse (80ms)",
+            summary = "80ms",
+            params = mapOf("durationMs" to "80"),
+          ),
+          MacroAction(
+            id = UUID.randomUUID().toString(),
+            type = ActionType.SHOW_NOTIFICATION,
+            label = "Block Alert",
+            summary = name.ifBlank { "Action Block" },
+            params =
+              mapOf(
+                "title" to name.ifBlank { "Action Block" },
+                "message" to description.ifBlank { "Action block executed" },
+              ),
+          ),
+        )
+      toolsRepo.addActionBlock(name, description, defaultActions)
+      _snackbarMessage.value = "Saved action block '${name.trim().ifBlank { "Action Block" }}'"
+    }
+  }
+
+  fun runActionBlock(block: ActionBlockItem) {
+    if (!requireActiveTrialOrPremium()) return
+    val tempMacro =
+      Macro(
+        id = 0L,
+        name = "Block: ${block.name}",
+        description = block.description,
+        category = MacroCategory.SYSTEM,
+        triggers =
+          listOf(
+            MacroTrigger(
+              id = UUID.randomUUID().toString(),
+              type = TriggerType.MANUAL_QUICK,
+              label = "Action Block Run",
+              summary = "On-Demand",
+            )
+          ),
+        actions = block.actions,
+      )
+    viewModelScope.launch {
+      val log = engine.executeMacro(tempMacro, triggerSummary = "Action Block")
+      _snackbarMessage.value = "${block.name}: ${log.status.name.lowercase().replace('_', ' ')}"
+    }
+  }
+
+  fun deleteActionBlock(id: String) {
+    viewModelScope.launch { toolsRepo.deleteActionBlock(id) }
+  }
+
+  fun upsertGlobalVariable(name: String, type: GlobalVarType, value: String) {
+    viewModelScope.launch {
+      toolsRepo.upsertVariable(name, type, value)
+      _snackbarMessage.value = "Saved variable '${name.trim()}'"
+    }
+  }
+
+  fun deleteGlobalVariable(id: String) {
+    viewModelScope.launch { toolsRepo.deleteVariable(id) }
+  }
+
+  fun addStopwatch(name: String) {
+    viewModelScope.launch { toolsRepo.addStopwatch(name) }
+  }
+
+  fun toggleStopwatch(id: String) {
+    val now = System.currentTimeMillis()
+    _stopwatchNowMs.value = now
+    viewModelScope.launch { toolsRepo.toggleStopwatch(id, now) }
+  }
+
+  fun resetStopwatch(id: String) {
+    viewModelScope.launch { toolsRepo.resetStopwatch(id) }
+  }
+
+  fun deleteStopwatch(id: String) {
+    viewModelScope.launch { toolsRepo.deleteStopwatch(id) }
+  }
+
+  fun togglePlugin(id: String, enabled: Boolean) {
+    viewModelScope.launch { toolsRepo.togglePlugin(id, enabled) }
+  }
+
+  fun addCellTowerGroup(name: String, cellIdsCsv: String) {
+    viewModelScope.launch {
+      toolsRepo.addCellTowerGroup(name, cellIdsCsv)
+      _snackbarMessage.value = "Added cell tower group '${name.trim()}'"
+    }
+  }
+
+  fun toggleCellTowerGroup(id: String, enabled: Boolean) {
+    viewModelScope.launch { toolsRepo.toggleCellTowerGroup(id, enabled) }
+  }
+
+  fun toggleCellTowerState(id: String) {
+    viewModelScope.launch { toolsRepo.toggleCellTowerState(id) }
+  }
+
+  fun deleteCellTowerGroup(id: String) {
+    viewModelScope.launch { toolsRepo.deleteCellTowerGroup(id) }
+  }
+
+  fun addGeoFence(name: String, lat: Double, lng: Double, radiusMeters: Int) {
+    viewModelScope.launch {
+      toolsRepo.addGeoFence(name, lat, lng, radiusMeters)
+      _snackbarMessage.value = "Added geofence '${name.trim()}'"
+    }
+  }
+
+  fun toggleGeoFence(id: String, enabled: Boolean) {
+    viewModelScope.launch { toolsRepo.toggleGeoFence(id, enabled) }
+  }
+
+  fun toggleGeoFencePresence(id: String) {
+    viewModelScope.launch { toolsRepo.toggleGeoFencePresence(id) }
+  }
+
+  fun deleteGeoFence(id: String) {
+    viewModelScope.launch { toolsRepo.deleteGeoFence(id) }
+  }
+
+  fun updateNotificationBarConfig(ongoing: Boolean?, compact: Boolean?, quickButtons: Boolean?) {
+    viewModelScope.launch {
+      toolsRepo.updateNotificationBarConfig(ongoing, compact, quickButtons)
+    }
+  }
+
+  fun addNotificationBarSlot(label: String, macroName: String) {
+    viewModelScope.launch {
+      toolsRepo.addNotificationBarSlot(label, macroName)
+      _snackbarMessage.value = "Pinned '${label.trim().ifBlank { "Quick Trigger" }}' to tray"
+    }
+  }
+
+  fun toggleNotificationBarSlot(id: String, enabled: Boolean) {
+    viewModelScope.launch { toolsRepo.toggleNotificationBarSlot(id, enabled) }
+  }
+
+  fun deleteNotificationBarSlot(id: String) {
+    viewModelScope.launch { toolsRepo.deleteNotificationBarSlot(id) }
+  }
+
+  fun previewNotificationBar() {
+    viewModelScope.launch {
+      val cfg = workspaceTools.value.notificationBar
+      val activeLabels = cfg.slots.filter { it.isEnabled }.joinToString(" • ") { it.label }
+      val summary =
+        if (activeLabels.isBlank()) "Tray options active (${if (cfg.compactStyle) "Compact" else "Standard"})"
+        else "Shortcuts: $activeLabels"
+      val outcome =
+        app.actionExecutor.executeAction(
+          MacroAction(
+            id = UUID.randomUUID().toString(),
+            type = ActionType.SHOW_NOTIFICATION,
+            label = "Notification Bar Preview",
+            summary = summary,
+            params = mapOf("title" to "PulseDroid Quick Tray", "message" to summary),
+          )
+        ) { engine.scriptInterpreter.execute(it) }
+      _snackbarMessage.value = outcome.message
+    }
+  }
+
+  fun setRemoteControlEnabled(enabled: Boolean) {
+    viewModelScope.launch { toolsRepo.updateRemoteControl(isEnabled = enabled) }
+  }
+
+  fun setRemoteRequirePin(requirePin: Boolean) {
+    viewModelScope.launch { toolsRepo.updateRemoteControl(requirePin = requirePin) }
+  }
+
+  fun regenerateRemoteToken() {
+    val suffix = (1000..9999).random()
+    val token = "PD-$suffix-SYNC"
+    viewModelScope.launch {
+      toolsRepo.updateRemoteControl(newToken = token)
+      _snackbarMessage.value = "Rotated remote token to $token"
+    }
+  }
+
+  fun addRemoteCommand(name: String, key: String, targetMacroName: String) {
+    viewModelScope.launch {
+      toolsRepo.addRemoteCommand(name, key, targetMacroName)
+      _snackbarMessage.value = "Created remote trigger '${name.trim().ifBlank { "Remote Trigger" }}'"
+    }
+  }
+
+  fun triggerRemoteCommand(cmd: RemoteCommandItem) {
+    if (!requireActiveTrialOrPremium()) return
+    viewModelScope.launch {
+      toolsRepo.incrementRemoteCommandCount(cmd.id)
+      val matchedMacro =
+        allMacros.value.firstOrNull { it.name.equals(cmd.targetMacroName, ignoreCase = true) }
+      if (matchedMacro != null) {
+        val log = engine.executeMacro(matchedMacro, triggerSummary = "Remote Command: ${cmd.commandKey}")
+        _snackbarMessage.value = "Remote '${cmd.name}': ${log.status.name.lowercase()}"
+      } else {
+        val temp =
+          Macro(
+            name = "Remote: ${cmd.name}",
+            description = "Executed remote key ${cmd.commandKey}",
+            category = MacroCategory.SYSTEM,
+            triggers =
+              listOf(
+                MacroTrigger(
+                  id = UUID.randomUUID().toString(),
+                  type = TriggerType.MANUAL_QUICK,
+                  label = "Remote Key: ${cmd.commandKey}",
+                  summary = cmd.targetMacroName,
+                )
+              ),
+            actions =
+              listOf(
+                MacroAction(
+                  id = UUID.randomUUID().toString(),
+                  type = ActionType.SHOW_NOTIFICATION,
+                  label = "Remote Triggered",
+                  summary = cmd.name,
+                  params = mapOf("title" to "Remote Control", "message" to "Executed ${cmd.name} (${cmd.targetMacroName})"),
+                )
+              ),
+          )
+        engine.executeMacro(temp, triggerSummary = "Remote Webhook")
+        _snackbarMessage.value = "Executed remote command '${cmd.name}'"
+      }
+    }
+  }
+
+  fun deleteRemoteCommand(id: String) {
+    viewModelScope.launch { toolsRepo.deleteRemoteCommand(id) }
+  }
+
+  fun addWidgetTile(title: String, macroName: String, styleLabel: String) {
+    viewModelScope.launch {
+      toolsRepo.addWidgetTile(title, macroName, styleLabel)
+      _snackbarMessage.value = "Added widget tile '${title.trim().ifBlank { "Macro Tile" }}'"
+    }
+  }
+
+  fun toggleWidgetTile(id: String, enabled: Boolean) {
+    viewModelScope.launch { toolsRepo.toggleWidgetTile(id, enabled) }
+  }
+
+  fun triggerWidgetTile(tile: HomeWidgetTileItem) {
+    if (!requireActiveTrialOrPremium()) return
+    viewModelScope.launch {
+      val matchedMacro =
+        allMacros.value.firstOrNull { it.name.equals(tile.macroName, ignoreCase = true) }
+      if (matchedMacro != null) {
+        val log = engine.executeMacro(matchedMacro, triggerSummary = "Widget Tile: ${tile.title}")
+        _snackbarMessage.value = "Widget '${tile.title}': ${log.status.name.lowercase()}"
+      } else {
+        app.actionExecutor.executeAction(
+          MacroAction(
+            id = UUID.randomUUID().toString(),
+            type = ActionType.HAPTIC_VIBRATE,
+            label = "Widget Pulse",
+            summary = "60ms",
+            params = mapOf("durationMs" to "60"),
+          )
+        ) { engine.scriptInterpreter.execute(it) }
+        _snackbarMessage.value = "Launched widget '${tile.title}'"
+      }
+    }
+  }
+
+  fun deleteWidgetTile(id: String) {
+    viewModelScope.launch { toolsRepo.deleteWidgetTile(id) }
+  }
+
+  fun installSharedScene(scene: SharedSceneItem) {
+    viewModelScope.launch {
+      val macro =
+        Macro(
+          name = scene.title,
+          description = "${scene.summary} (${scene.author})",
+          category = MacroCategory.SYSTEM,
+          triggers =
+            listOf(
+              MacroTrigger(
+                id = UUID.randomUUID().toString(),
+                type = TriggerType.MANUAL_QUICK,
+                label = "Scene Trigger",
+                summary = scene.category,
+              )
+            ),
+          actions =
+            scene.actions.map {
+              it.copy(id = UUID.randomUUID().toString())
+            },
+        )
+      repository.saveMacro(macro)
+      toolsRepo.markSceneInstalled(scene.id)
+      _snackbarMessage.value = "Installed scene '${scene.title}' to Macros"
+    }
+  }
+
+  fun runSharedScenePreview(scene: SharedSceneItem) {
+    if (!requireActiveTrialOrPremium()) return
+    viewModelScope.launch {
+      val temp =
+        Macro(
+          name = "Scene: ${scene.title}",
+          description = scene.summary,
+          category = MacroCategory.SYSTEM,
+          triggers =
+            listOf(
+              MacroTrigger(
+                id = UUID.randomUUID().toString(),
+                type = TriggerType.MANUAL_QUICK,
+                label = "Scene Preview",
+                summary = scene.author,
+              )
+            ),
+          actions = scene.actions,
+        )
+      val log = engine.executeMacro(temp, triggerSummary = "Shared Scene Preview")
+      _snackbarMessage.value = "Preview '${scene.title}': ${log.status.name.lowercase()}"
+    }
+  }
+
+  fun shareMacroAsScene(macro: Macro) {
+    viewModelScope.launch {
+      toolsRepo.addSharedScene(
+        title = macro.name,
+        category = macro.category.label,
+        summary = macro.description,
+        actions = macro.actions,
+      )
+      _snackbarMessage.value = "Published '${macro.name}' to Shared Scenes"
     }
   }
 

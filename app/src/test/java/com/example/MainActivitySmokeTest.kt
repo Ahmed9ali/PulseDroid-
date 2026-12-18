@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import org.junit.Rule
@@ -20,6 +21,8 @@ class MainActivitySmokeTest {
   @Test
   fun launchesAndNavigatesAllTabsIncludingRecorderAndAccountFlow() {
     composeRule.waitForIdle()
+    composeRule.onNodeWithText("PulseDroid").assertIsDisplayed()
+    composeRule.onNodeWithTag("appbar_accessibility_button").assertIsDisplayed()
     composeRule.onNodeWithTag("new_macro_fab").assertIsDisplayed()
     composeRule.onNodeWithTag("account_summary_card").assertIsDisplayed().performClick()
     composeRule.waitForIdle()
@@ -29,7 +32,11 @@ class MainActivitySmokeTest {
     composeRule.onNodeWithTag("purchase_premium_button").performScrollTo().performClick()
     composeRule.waitForIdle()
 
-    composeRule.onNodeWithTag("category_filter_group").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithTag("account_summary_card").assertDoesNotExist()
+    composeRule.onNodeWithTag("tool_card_add_macro").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithTag("tool_card_geo_fences").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithTag("tool_card_notification_bar").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithTag("tool_card_shared_scenes").performScrollTo().assertIsDisplayed()
 
     composeRule.onNodeWithTag("nav_recorder").performClick()
     composeRule.waitForIdle()
@@ -61,7 +68,9 @@ class MainActivitySmokeTest {
 
     composeRule.onNodeWithTag("nav_macros").performClick()
     composeRule.waitForIdle()
-    composeRule.onNodeWithTag("toolbar_gesture_studio").performScrollTo().performClick()
+    composeRule.onNodeWithTag("tool_card_action_block").performScrollTo().performClick()
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("toolbar_gesture_studio").performClick()
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("gesture_canvas").assertIsDisplayed()
   }

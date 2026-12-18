@@ -51,7 +51,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -81,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import com.example.engine.PlaybackCursorState
 import com.example.engine.RecordedStep
 import com.example.engine.RecordedStepKind
+import com.example.ui.components.PulseTopAppBar
 import com.example.ui.components.PulsingRecordOrb
 import com.example.ui.haptics.LocalHapticEngine
 import com.example.ui.theme.CodeTextStyle
@@ -121,7 +121,7 @@ fun ActionRecorderScreen(
   val context = LocalContext.current
   val haptics = LocalHapticEngine.current
   val pulseColors = LocalPulseColors.current
-  val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+  val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
   val displayMetrics = remember(context) { context.resources.displayMetrics }
   val screenW = displayMetrics.widthPixels.toFloat().coerceAtLeast(1080f)
@@ -134,22 +134,9 @@ fun ActionRecorderScreen(
     modifier = modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
     containerColor = MaterialTheme.colorScheme.background,
     topBar = {
-      LargeFlexibleTopAppBar(
-        title = { Text("Action Recorder", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        subtitle = {
-          Text(
-            text =
-              when {
-                isRecording -> "Capturing actions • ${recordedSteps.size} step(s)"
-                isReplaying && playbackCursor != null ->
-                  "Executing ${playbackCursor.stepIndex + 1}/${playbackCursor.totalSteps} • ${playbackCursor.stepLabel}"
-                recordedSteps.isNotEmpty() -> "${recordedSteps.size} action step(s) ready to execute"
-                else -> "Record taps, swipes, UI clicks & typing"
-              },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        },
+      PulseTopAppBar(
+        title = "Action Recorder",
+        scrollBehavior = scrollBehavior,
         actions = {
           if (recordedSteps.isNotEmpty() && !isRecording && !isReplaying) {
             IconButton(
@@ -163,7 +150,6 @@ fun ActionRecorderScreen(
             }
           }
         },
-        scrollBehavior = scrollBehavior,
       )
     },
   ) { innerPadding ->

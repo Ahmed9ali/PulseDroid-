@@ -26,7 +26,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -46,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.example.domain.model.ExecutionLog
 import com.example.domain.model.ExecutionStatus
 import com.example.ui.components.ExpressiveConnectedFilterGroup
+import com.example.ui.components.PulseTopAppBar
 import com.example.ui.haptics.LocalHapticEngine
 import com.example.ui.theme.LocalPulseColors
 import java.text.SimpleDateFormat
@@ -68,7 +68,7 @@ fun LogsScreen(
 ) {
   val haptics = LocalHapticEngine.current
   val pulseColors = LocalPulseColors.current
-  val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+  val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
   var selectedFilter by remember { mutableStateOf(LogFilter.ALL) }
 
   val filteredLogs =
@@ -86,10 +86,11 @@ fun LogsScreen(
 
   Scaffold(
     modifier = modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+    containerColor = MaterialTheme.colorScheme.background,
     topBar = {
-      LargeFlexibleTopAppBar(
-        title = { Text("Activity Logs", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        subtitle = { Text("${logs.size} recorded automation runs") },
+      PulseTopAppBar(
+        title = "Activity Logs",
+        scrollBehavior = scrollBehavior,
         actions = {
           if (logs.isNotEmpty()) {
             IconButton(
@@ -103,7 +104,6 @@ fun LogsScreen(
             }
           }
         },
-        scrollBehavior = scrollBehavior,
       )
     },
   ) { innerPadding ->
