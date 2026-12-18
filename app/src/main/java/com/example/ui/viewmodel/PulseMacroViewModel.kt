@@ -22,6 +22,7 @@ import com.example.data.preferences.RemoteCommandItem
 import com.example.data.preferences.SharedSceneItem
 import com.example.data.preferences.ThemeMode
 import com.example.data.preferences.UserPreferences
+import com.example.data.preferences.WorkspaceToolsRepository
 import com.example.data.preferences.WorkspaceToolsState
 import com.example.domain.model.ActionType
 import com.example.domain.model.CustomScript
@@ -646,12 +647,8 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
         ?: recordedSteps.value.firstOrNull { it.packageName.isNotBlank() }?.packageName
 
     if (service != null && !targetPkg.isNullOrBlank()) {
-      val launchIntent = app.packageManager.getLaunchIntentForPackage(targetPkg)
-      if (launchIntent != null) {
-        launchIntent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { app.startActivity(launchIntent) }
-      }
       service.showRecordingHud()
+      service.launchPackage(targetPkg)
     }
 
     app.actionRecorder.runRepeatSession(
@@ -1534,8 +1531,16 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
       }
     }
 
-  fun upsertDefaultDataField(profileId: String, fieldId: String?, label: String, value: String) {
-    viewModelScope.launch { toolsRepo.upsertDefaultDataField(profileId, fieldId, label, value) }
+  fun upsertDefaultDataField(
+    profileId: String,
+    fieldId: String?,
+    label: String,
+    value: String,
+    isSecret: Boolean? = null,
+  ) {
+    viewModelScope.launch {
+      toolsRepo.upsertDefaultDataField(profileId, fieldId, label, value, isSecret)
+    }
   }
 
   fun deleteDefaultDataField(profileId: String, fieldId: String) {
@@ -1640,7 +1645,8 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
         groupDataWorkspaces = state.groupDataWorkspaces,
         dataTables = state.dataTables,
       )
-    return backupJson.encodeToString(payload)
+    val sanitized = WorkspaceToolsRepository.sanitizeBackupPayloadForExport(payload)
+    return backupJson.encodeToString(sanitized)
   }
 
   fun importMyDataJson(rawJson: String) {
@@ -1663,17 +1669,23 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
 
   fun saveSchedule(item: ScheduledRunItem) {
     viewModelScope.launch {
-      val next =
-        if (item.isEnabled) ScheduleAlarmScheduler.schedule(app, item)
+      val result =
+        if (item.isEnabled) ScheduleAlarmScheduler.scheduleWithExactness(app, item)
         else {
           ScheduleAlarmScheduler.cancel(app, item.id)
           null
         }
-      toolsRepo.upsertSchedule(item.copy(nextTriggerAtMs = next))
+      toolsRepo.upsertSchedule(
+        item.copy(
+          nextTriggerAtMs = result?.triggerAtMs,
+          isInexactAlarm = result != null && !result.isExact,
+        )
+      )
       _snackbarMessage.value =
         when {
           !item.isEnabled -> "Saved '${item.name}' (disabled)"
-          next != null -> "Scheduled '${item.name}'"
+          result != null && !result.isExact -> "Scheduled '${item.name}' (may run late)"
+          result != null -> "Scheduled '${item.name}'"
           else -> "Saved '${item.name}'"
         }
     }
@@ -1682,13 +1694,19 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   fun toggleSchedule(scheduleId: String, enabled: Boolean) {
     viewModelScope.launch {
       val item = workspaceTools.value.schedules.firstOrNull { it.id == scheduleId } ?: return@launch
-      val next =
-        if (enabled) ScheduleAlarmScheduler.schedule(app, item.copy(isEnabled = true))
+      val result =
+        if (enabled) ScheduleAlarmScheduler.scheduleWithExactness(app, item.copy(isEnabled = true))
         else {
           ScheduleAlarmScheduler.cancel(app, scheduleId)
           null
         }
-      toolsRepo.toggleSchedule(scheduleId, enabled, next)
+      toolsRepo.upsertSchedule(
+        item.copy(
+          isEnabled = enabled,
+          nextTriggerAtMs = result?.triggerAtMs,
+          isInexactAlarm = result != null && !result.isExact,
+        )
+      )
     }
   }
 

@@ -25,8 +25,12 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -41,6 +45,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,11 +56,15 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.preferences.DefaultDataField
 import com.example.data.preferences.DefaultDataProfile
+import com.example.engine.FieldTypeMapper
+import com.example.engine.SecretVault
 import com.example.ui.components.PulseTopAppBar
 import com.example.ui.haptics.LocalHapticEngine
 
@@ -64,7 +73,7 @@ import com.example.ui.haptics.LocalHapticEngine
 fun DefaultDataScreen(
   profile: DefaultDataProfile?,
   onGenerateAll: () -> Unit,
-  onUpsertField: (fieldId: String?, label: String, value: String) -> Unit,
+  onUpsertField: (fieldId: String?, label: String, value: String, isSecret: Boolean?) -> Unit,
   onDeleteField: (fieldId: String) -> Unit,
   onCopiedField: (String) -> Unit,
   onBack: () -> Unit,
@@ -80,6 +89,9 @@ fun DefaultDataScreen(
   var showFieldDialog by remember { mutableStateOf(false) }
   var fieldLabelDraft by remember { mutableStateOf("") }
   var fieldValueDraft by remember { mutableStateOf("") }
+  var fieldIsSecretDraft by remember { mutableStateOf(false) }
+  var fieldSecretTouched by remember { mutableStateOf(false) }
+  val revealedFieldIds = remember { mutableStateMapOf<String, Boolean>() }
 
   Scaffold(
     modifier = modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -109,6 +121,8 @@ fun DefaultDataScreen(
             editingField = null
             fieldLabelDraft = ""
             fieldValueDraft = ""
+            fieldIsSecretDraft = false
+            fieldSecretTouched = false
             showFieldDialog = true
           },
           containerColor = MaterialTheme.colorScheme.primary,
@@ -181,6 +195,8 @@ fun DefaultDataScreen(
                 editingField = null
                 fieldLabelDraft = ""
                 fieldValueDraft = ""
+                fieldIsSecretDraft = false
+                fieldSecretTouched = false
                 showFieldDialog = true
               },
               modifier = Modifier.fillMaxWidth(),
@@ -199,6 +215,15 @@ fun DefaultDataScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         items(items = fields, key = { it.id }) { field ->
+          val isSecret = SecretVault.isSecretField(field)
+          val isRevealed = revealedFieldIds[field.id] == true
+          val displayValue =
+            when {
+              field.value.isBlank() -> ""
+              isSecret && !isRevealed -> FieldTypeMapper.maskValue(field.value, isSecret = true)
+              isSecret -> SecretVault.decryptIfEncrypted(field.value)
+              else -> field.value
+            }
           Surface(
             modifier = Modifier.fillMaxWidth().testTag("default_field_card_${field.id}"),
             shape = RoundedCornerShape(18.dp),
@@ -215,6 +240,14 @@ fun DefaultDataScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
               ) {
+                if (isSecret) {
+                  Icon(
+                    imageVector = Icons.Filled.Lock,
+                    contentDescription = "Encrypted secret field",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(14.dp),
+                  )
+                }
                 Text(
                   text = field.label,
                   style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
@@ -223,12 +256,30 @@ fun DefaultDataScreen(
                   overflow = TextOverflow.Ellipsis,
                   modifier = Modifier.weight(1f),
                 )
+                if (isSecret) {
+                  IconButton(
+                    onClick = {
+                      haptics.click()
+                      revealedFieldIds[field.id] = !isRevealed
+                    },
+                    modifier = Modifier.testTag("default_field_reveal_${field.id}"),
+                  ) {
+                    Icon(
+                      imageVector =
+                        if (isRevealed) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                      contentDescription = if (isRevealed) "Hide ${field.label}" else "Reveal ${field.label}",
+                    )
+                  }
+                }
                 IconButton(
                   onClick = {
                     haptics.click()
                     editingField = field
                     fieldLabelDraft = field.label
-                    fieldValueDraft = field.value
+                    fieldValueDraft =
+                      if (isSecret) SecretVault.decryptIfEncrypted(field.value) else field.value
+                    fieldIsSecretDraft = isSecret
+                    fieldSecretTouched = true
                     showFieldDialog = true
                   },
                   modifier = Modifier.testTag("default_field_edit_${field.id}"),
@@ -241,7 +292,9 @@ fun DefaultDataScreen(
                 IconButton(
                   onClick = {
                     haptics.confirm()
-                    clipboard.setText(AnnotatedString(field.value))
+                    val copyValue =
+                      if (isSecret) SecretVault.decryptIfEncrypted(field.value) else field.value
+                    clipboard.setText(AnnotatedString(copyValue))
                     onCopiedField("Copied ${field.label}")
                   },
                   modifier = Modifier.testTag("default_field_copy_${field.id}"),
@@ -266,7 +319,7 @@ fun DefaultDataScreen(
                 }
               }
               Text(
-                text = field.value,
+                text = displayValue,
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 3,
@@ -291,7 +344,12 @@ fun DefaultDataScreen(
         ) {
           OutlinedTextField(
             value = fieldLabelDraft,
-            onValueChange = { fieldLabelDraft = it },
+            onValueChange = {
+              fieldLabelDraft = it
+              if (!fieldSecretTouched) {
+                fieldIsSecretDraft = SecretVault.isSecretLabel(it)
+              }
+            },
             label = { Text("Field Label") },
             placeholder = { Text("e.g., Email, OTP, Password") },
             singleLine = true,
@@ -303,11 +361,29 @@ fun DefaultDataScreen(
             onValueChange = { fieldValueDraft = it },
             label = { Text("Value") },
             placeholder = { Text("Enter value") },
-            singleLine = false,
-            maxLines = 3,
+            singleLine = fieldIsSecretDraft,
+            maxLines = if (fieldIsSecretDraft) 1 else 3,
+            visualTransformation =
+              if (fieldIsSecretDraft) PasswordVisualTransformation() else VisualTransformation.None,
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth(),
           )
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Checkbox(
+              checked = fieldIsSecretDraft,
+              onCheckedChange = {
+                fieldSecretTouched = true
+                fieldIsSecretDraft = it
+              },
+            )
+            Text(
+              text = "Mark as secret (encrypted at rest)",
+              style = MaterialTheme.typography.bodySmall,
+            )
+          }
         }
       },
       confirmButton = {
@@ -315,7 +391,7 @@ fun DefaultDataScreen(
           enabled = fieldLabelDraft.isNotBlank() && fieldValueDraft.isNotBlank(),
           onClick = {
             haptics.confirm()
-            onUpsertField(editingField?.id, fieldLabelDraft, fieldValueDraft)
+            onUpsertField(editingField?.id, fieldLabelDraft, fieldValueDraft, fieldIsSecretDraft)
             showFieldDialog = false
           },
         ) {

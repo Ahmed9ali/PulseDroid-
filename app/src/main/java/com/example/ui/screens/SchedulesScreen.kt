@@ -51,13 +51,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -118,7 +123,19 @@ fun SchedulesScreen(
   var editingSchedule by remember { mutableStateOf<ScheduledRunItem?>(null) }
   var showCreateDialog by remember { mutableStateOf(false) }
 
-  val preflight = remember(schedules.size) { SchedulePreflightChecker.evaluate(context) }
+  val lifecycleOwner = LocalLifecycleOwner.current
+  var resumeTick by remember { mutableIntStateOf(0) }
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        resumeTick++
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
+  val preflight = remember(schedules.size, resumeTick) { SchedulePreflightChecker.evaluate(context) }
 
   Scaffold(
     modifier = modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -158,6 +175,53 @@ fun SchedulesScreen(
       contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 92.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+      if (!preflight.exactAlarmsAllowed) {
+        item(key = "inexact_alarm_banner") {
+          Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)),
+            modifier = Modifier.fillMaxWidth().testTag("inexact_alarm_banner"),
+          ) {
+            Column(
+              modifier = Modifier.fillMaxWidth().padding(14.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(
+                  Icons.Filled.WarningAmber,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                  modifier = Modifier.size(18.dp),
+                )
+                Text(
+                  text = "Only inexact alarms are allowed — schedules may run late",
+                  style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                  color = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+              }
+              Text(
+                text = "Allow exact alarms so scheduled runs trigger precisely at the chosen time.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+              )
+              FilledTonalButton(
+                onClick = {
+                  haptics.click()
+                  ScheduleAlarmScheduler.openExactAlarmSettings(context)
+                },
+                modifier = Modifier.heightIn(min = 48.dp).testTag("open_exact_alarm_settings_button"),
+              ) {
+                Text("Open Exact Alarm Settings")
+              }
+            }
+          }
+        }
+      }
+
       item(key = "preflight_card") {
         Surface(
           shape = MaterialTheme.shapes.large,
@@ -258,6 +322,7 @@ fun SchedulesScreen(
           ScheduleCard(
             item = item,
             tableName = tables.firstOrNull { it.id == item.tableId }?.name,
+            mayRunLate = item.isEnabled && (item.isInexactAlarm || !preflight.exactAlarmsAllowed),
             onToggle = { enabled -> onToggleSchedule(item.id, enabled) },
             onRunNow = { onRunNow(item) },
             onEdit = {
@@ -337,6 +402,7 @@ private fun PreflightRow(
 private fun ScheduleCard(
   item: ScheduledRunItem,
   tableName: String?,
+  mayRunLate: Boolean,
   onToggle: (Boolean) -> Unit,
   onRunNow: () -> Unit,
   onEdit: () -> Unit,
@@ -389,6 +455,20 @@ private fun ScheduleCard(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.primary,
           )
+          if (mayRunLate) {
+            Surface(
+              shape = RoundedCornerShape(6.dp),
+              color = MaterialTheme.colorScheme.tertiaryContainer,
+              modifier = Modifier.padding(top = 4.dp).testTag("schedule_may_run_late_${item.id}"),
+            ) {
+              Text(
+                text = "May run late",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+              )
+            }
+          }
         }
         Switch(checked = item.isEnabled, onCheckedChange = onToggle)
       }

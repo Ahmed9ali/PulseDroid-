@@ -140,8 +140,38 @@ class ScheduledRunReceiver : BroadcastReceiver() {
         return
       }
 
-      // Ensure foreground service is running
+      // Ensure foreground service is running before waiting for AccessibilityService
       runCatching { PulseAutomationService.start(app) }
+
+      // Wait up to 10s for PulseAccessibilityService.instance to bind; fail cleanly if still null
+      val service = PulseAccessibilityService.waitForInstance(timeoutMs = 10_000L)
+      if (service == null) {
+        val reason = "Failed: Accessibility Service did not connect within 10s"
+        app.workspaceToolsRepository.updateScheduleOutcome(
+          scheduleId = item.id,
+          isEnabled = enabledAfter,
+          nextTriggerAtMs = nextTrigger,
+          lastRunAtMs = System.currentTimeMillis(),
+          lastResult = reason,
+        )
+        GlobalRunLock.postAlertNotification(
+          context = app,
+          notificationId = GlobalRunLock.SCHEDULE_ALERT_NOTIFICATION_ID,
+          title = "Schedule failed: ${item.name}",
+          body = reason,
+        )
+        app.macroRepository.logExecution(
+          ExecutionLog(
+            macroId = null,
+            macroName = "Schedule: ${item.name}",
+            triggerSummary = "Accessibility Unavailable",
+            status = ExecutionStatus.FAILED,
+            durationMs = 0L,
+            details = reason,
+          )
+        )
+        return
+      }
 
       val table = state.dataTables.firstOrNull { it.id == item.tableId }
       val profile =
@@ -169,18 +199,74 @@ class ScheduledRunReceiver : BroadcastReceiver() {
           clearAppDataPackage = item.clearAppDataPackage,
         )
 
-      val service = PulseAccessibilityService.instance
+      // Show HUD first, then launch target app via AccessibilityService and verify foreground window
+      service.showRecordingHud()
+
       val targetPkg =
         item.targetPackage.ifBlank {
           steps.firstOrNull { it.packageName.isNotBlank() }?.packageName.orEmpty()
         }
       if (targetPkg.isNotBlank() && !cfg.clearAppDataBeforeRow) {
-        app.packageManager.getLaunchIntentForPackage(targetPkg)?.let { launch ->
-          launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-          runCatching { app.startActivity(launch) }
+        kotlinx.coroutines.delay(150L)
+        val launched = service.launchPackage(targetPkg)
+        if (!launched) {
+          service.hideRecordingHud()
+          val reason = "Failed: Could not launch target app '$targetPkg'"
+          app.workspaceToolsRepository.updateScheduleOutcome(
+            scheduleId = item.id,
+            isEnabled = enabledAfter,
+            nextTriggerAtMs = nextTrigger,
+            lastRunAtMs = System.currentTimeMillis(),
+            lastResult = reason,
+          )
+          GlobalRunLock.postAlertNotification(
+            context = app,
+            notificationId = GlobalRunLock.SCHEDULE_ALERT_NOTIFICATION_ID,
+            title = "Schedule failed: ${item.name}",
+            body = reason,
+          )
+          app.macroRepository.logExecution(
+            ExecutionLog(
+              macroId = null,
+              macroName = "Schedule: ${item.name}",
+              triggerSummary = "Launch Failed",
+              status = ExecutionStatus.FAILED,
+              durationMs = 0L,
+              details = reason,
+            )
+          )
+          return
+        }
+        val inForeground = service.waitForAppInForeground(targetPkg, timeoutMs = 10_000L)
+        if (!inForeground) {
+          service.hideRecordingHud()
+          val reason = "Failed: Target app '$targetPkg' did not come to foreground within 10s"
+          app.workspaceToolsRepository.updateScheduleOutcome(
+            scheduleId = item.id,
+            isEnabled = enabledAfter,
+            nextTriggerAtMs = nextTrigger,
+            lastRunAtMs = System.currentTimeMillis(),
+            lastResult = reason,
+          )
+          GlobalRunLock.postAlertNotification(
+            context = app,
+            notificationId = GlobalRunLock.SCHEDULE_ALERT_NOTIFICATION_ID,
+            title = "Schedule failed: ${item.name}",
+            body = reason,
+          )
+          app.macroRepository.logExecution(
+            ExecutionLog(
+              macroId = null,
+              macroName = "Schedule: ${item.name}",
+              triggerSummary = "Foreground Timeout",
+              status = ExecutionStatus.FAILED,
+              durationMs = 0L,
+              details = reason,
+            )
+          )
+          return
         }
       }
-      service?.showRecordingHud()
 
       app.actionRecorder.replaceAllSteps(steps)
       app.actionRecorder.runRepeatSession(
@@ -190,7 +276,7 @@ class ScheduledRunReceiver : BroadcastReceiver() {
         profile = profile,
         table = table,
         generatedProfileFactory = { idx -> app.workspaceToolsRepository.buildGeneratedProfile("Generated #$idx") },
-        screenContainsTextCheck = { needle -> service?.screenContainsText(needle) == true },
+        screenContainsTextCheck = { needle -> service.screenContainsText(needle) },
         onLogResult = { log -> app.macroRepository.logExecution(log) },
         onComplete = { summary ->
           CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
@@ -203,13 +289,10 @@ class ScheduledRunReceiver : BroadcastReceiver() {
             )
           }
         },
-        nodeReplayExecutor =
-          if (service != null) {
-            { step, resolvedText, onHighlightBounds, isPausedCheck ->
-              service.replayStepWithWait(step, resolvedText, onHighlightBounds, isPausedCheck)
-            }
-          } else null,
-        onHighlightBounds = { rect -> service?.highlightTargetBounds(rect) },
+        nodeReplayExecutor = { step, resolvedText, onHighlightBounds, isPausedCheck ->
+          service.replayStepWithWait(step, resolvedText, onHighlightBounds, isPausedCheck)
+        },
+        onHighlightBounds = { rect -> service.highlightTargetBounds(rect) },
         runLabelPrefix = "Schedule: ${item.name}",
       )
     }

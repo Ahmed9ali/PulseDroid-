@@ -83,7 +83,11 @@ object RecorderPulseScriptCodec {
           } else if (step.hint.isNotBlank()) {
             parts += "hint=${quote(step.hint)}"
           }
-          if (isSecret) {
+          val columnLooksSecret =
+            step.columnMapping.isNotBlank() && SecretVault.isSecretLabel(step.columnMapping)
+          val customLooksSecret =
+            step.customFieldName.isNotBlank() && SecretVault.isSecretLabel(step.customFieldName)
+          if (isSecret || columnLooksSecret || customLooksSecret || SecretVault.isEncrypted(step.fixedValue)) {
             parts += "secret"
           } else if (step.fixedValue.isNotBlank()) {
             parts += "fixed=${quote(step.fixedValue)}"

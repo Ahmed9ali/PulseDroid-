@@ -55,22 +55,35 @@ object ScheduleAlarmScheduler {
     }
   }
 
-  fun schedule(context: Context, item: ScheduledRunItem, nowMs: Long = System.currentTimeMillis()): Long? {
+  data class ScheduleAlarmResult(
+    val triggerAtMs: Long,
+    val isExact: Boolean,
+  )
+
+  fun scheduleWithExactness(
+    context: Context,
+    item: ScheduledRunItem,
+    nowMs: Long = System.currentTimeMillis(),
+  ): ScheduleAlarmResult? {
     cancel(context, item.id)
     if (!item.isEnabled) return null
     val nextMs = ScheduleCalculator.computeNextTriggerMs(item, nowMs) ?: return null
     val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return null
     val pi = buildPendingIntent(context, item.id)
+    val exact = canScheduleExactAlarms(context)
 
     runCatching {
-      if (canScheduleExactAlarms(context)) {
+      if (exact) {
         am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextMs, pi)
       } else {
         am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextMs, pi)
       }
     }
-    return nextMs
+    return ScheduleAlarmResult(triggerAtMs = nextMs, isExact = exact)
   }
+
+  fun schedule(context: Context, item: ScheduledRunItem, nowMs: Long = System.currentTimeMillis()): Long? =
+    scheduleWithExactness(context, item, nowMs)?.triggerAtMs
 
   fun cancel(context: Context, scheduleId: String) {
     val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return

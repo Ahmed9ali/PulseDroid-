@@ -78,6 +78,7 @@ import com.example.data.preferences.DataTableRow
 import com.example.engine.CsvTableParser
 import com.example.engine.FieldType
 import com.example.engine.FieldTypeMapper
+import com.example.engine.SecretVault
 import com.example.ui.components.PulseTopAppBar
 import com.example.ui.haptics.LocalHapticEngine
 
@@ -349,7 +350,10 @@ fun DataTableDetailScreen(
       } else {
         itemsIndexed(items = table.rows, key = { _, r -> r.id }) { idx, row ->
           val isRevealed = revealedRowIds[row.id] == true
-          val hasSecretCol = table.columns.any { FieldTypeMapper.isSecretColumn(it) }
+          val hasSecretCol =
+            table.columns.any { col ->
+              SecretVault.isSecretColumn(table, col) || SecretVault.isEncrypted(row.cells[col])
+            }
           val missingCols =
             table.columns.filter { col -> row.cells[col].isNullOrBlank() }
 
@@ -436,11 +440,13 @@ fun DataTableDetailScreen(
 
               table.columns.forEach { col ->
                 val raw = row.cells[col].orEmpty()
-                val isSecret = FieldTypeMapper.isSecretColumn(col)
+                val isSecret =
+                  SecretVault.isSecretColumn(table, col) || SecretVault.isEncrypted(raw)
                 val display =
                   when {
                     raw.isBlank() -> "—"
                     isSecret && !isRevealed -> FieldTypeMapper.maskValue(raw, true)
+                    isSecret -> SecretVault.decryptIfEncrypted(raw)
                     else -> raw
                   }
                 Row(
@@ -518,7 +524,9 @@ fun DataTableDetailScreen(
     val cellDrafts = remember(activeRow?.id, table.columns) {
       mutableStateMapOf<String, String>().apply {
         table.columns.forEach { col ->
-          put(col, activeRow?.cells?.get(col).orEmpty())
+          val raw = activeRow?.cells?.get(col).orEmpty()
+          val isSecret = SecretVault.isSecretColumn(table, col) || SecretVault.isEncrypted(raw)
+          put(col, if (isSecret) SecretVault.decryptIfEncrypted(raw) else raw)
         }
       }
     }
@@ -531,7 +539,9 @@ fun DataTableDetailScreen(
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           table.columns.forEach { col ->
-            val isSecret = FieldTypeMapper.isSecretColumn(col)
+            val isSecret =
+              SecretVault.isSecretColumn(table, col) ||
+                SecretVault.isEncrypted(activeRow?.cells?.get(col))
             OutlinedTextField(
               value = cellDrafts[col].orEmpty(),
               onValueChange = { cellDrafts[col] = it },

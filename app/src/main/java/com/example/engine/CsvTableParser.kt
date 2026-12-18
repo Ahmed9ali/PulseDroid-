@@ -163,7 +163,21 @@ object CsvTableParser {
     sb.append(table.columns.joinToString(",") { escapeCsvCell(it) })
     for (row in table.rows) {
       sb.append('\n')
-      sb.append(table.columns.joinToString(",") { col -> escapeCsvCell(row.cells[col].orEmpty()) })
+      sb.append(
+        table.columns.joinToString(",") { col ->
+          val raw = row.cells[col].orEmpty()
+          val exported =
+            if (
+              raw.isNotBlank() &&
+                (SecretVault.isSecretColumn(table, col) || SecretVault.isEncrypted(raw))
+            ) {
+              SecretVault.EXPORT_PLACEHOLDER
+            } else {
+              raw
+            }
+          escapeCsvCell(exported)
+        }
+      )
     }
     return sb.toString()
   }

@@ -10,6 +10,7 @@ import com.example.domain.model.Macro
 import com.example.domain.model.MacroAction
 import com.example.domain.model.MacroCategory
 import com.example.engine.ScheduledRunItem
+import com.example.engine.SecretVault
 import java.util.UUID
 import kotlin.random.Random
 import kotlinx.coroutines.flow.Flow
@@ -43,8 +44,18 @@ class WorkspaceToolsRepository(private val context: Context) {
 
   suspend fun ensureSeeded() {
     context.workspaceToolsStore.edit { prefs ->
-      if (prefs[Keys.STATE_JSON].isNullOrBlank()) {
-        prefs[Keys.STATE_JSON] = json.encodeToString(defaultSeedWorkspaceState())
+      val raw = prefs[Keys.STATE_JSON]
+      if (raw.isNullOrBlank()) {
+        val (encrypted, _) = encryptSecretsInState(defaultSeedWorkspaceState())
+        prefs[Keys.STATE_JSON] = json.encodeToString(encrypted)
+      } else {
+        val parsed = runCatching { json.decodeFromString<WorkspaceToolsState>(raw) }.getOrNull()
+        if (parsed != null) {
+          val (migrated, changed) = encryptSecretsInState(parsed)
+          if (changed) {
+            prefs[Keys.STATE_JSON] = json.encodeToString(migrated)
+          }
+        }
       }
     }
   }
@@ -55,7 +66,143 @@ class WorkspaceToolsRepository(private val context: Context) {
         prefs[Keys.STATE_JSON]?.let { raw ->
           runCatching { json.decodeFromString<WorkspaceToolsState>(raw) }.getOrNull()
         } ?: defaultSeedWorkspaceState()
-      prefs[Keys.STATE_JSON] = json.encodeToString(transform(current))
+      val (encrypted, _) = encryptSecretsInState(transform(current))
+      prefs[Keys.STATE_JSON] = json.encodeToString(encrypted)
+    }
+  }
+
+  companion object {
+    /**
+     * Encrypts any unencrypted secret profile fields or table cells in [state].
+     * Returns the updated state and `true` if any field/cell was migrated.
+     */
+    fun encryptSecretsInState(state: WorkspaceToolsState): Pair<WorkspaceToolsState, Boolean> {
+      var changed = false
+
+      val nextProfiles =
+        state.defaultDataProfiles.map { profile ->
+          var profileChanged = false
+          val nextFields =
+            profile.fields.map { field ->
+              val secret = field.isSecret || SecretVault.isSecretLabel(field.label)
+              if (secret) {
+                val shouldEncrypt =
+                  field.value.isNotBlank() &&
+                    !SecretVault.isEncrypted(field.value) &&
+                    !SecretVault.isExportPlaceholder(field.value)
+                val encryptedValue =
+                  when {
+                    SecretVault.isExportPlaceholder(field.value) -> ""
+                    shouldEncrypt -> SecretVault.encryptIfNeeded(field.value)
+                    else -> field.value
+                  }
+                if (field.isSecret != true || encryptedValue != field.value) {
+                  profileChanged = true
+                  changed = true
+                  field.copy(value = encryptedValue, isSecret = true)
+                } else {
+                  field
+                }
+              } else {
+                field
+              }
+            }
+          if (profileChanged) profile.copy(fields = nextFields) else profile
+        }
+
+      val nextTables =
+        state.dataTables.map { table ->
+          var tableChanged = false
+          val autoSecretCols =
+            table.columns.filter { SecretVault.isSecretLabel(it) }.toSet()
+          val mergedSecretCols = table.secretColumns + autoSecretCols
+          if (mergedSecretCols != table.secretColumns) {
+            tableChanged = true
+            changed = true
+          }
+          val tempTable = table.copy(secretColumns = mergedSecretCols)
+          val nextRows =
+            table.rows.map { row ->
+              var rowChanged = false
+              val nextCells =
+                row.cells.mapValues { (col, rawVal) ->
+                  val secret = SecretVault.isSecretColumn(tempTable, col)
+                  if (secret) {
+                    val sanitized =
+                      when {
+                        SecretVault.isExportPlaceholder(rawVal) -> ""
+                        rawVal.isNotBlank() && !SecretVault.isEncrypted(rawVal) ->
+                          SecretVault.encryptIfNeeded(rawVal)
+                        else -> rawVal
+                      }
+                    if (sanitized != rawVal) {
+                      rowChanged = true
+                      tableChanged = true
+                      changed = true
+                    }
+                    sanitized
+                  } else {
+                    rawVal
+                  }
+                }
+              if (rowChanged) row.copy(cells = nextCells) else row
+            }
+          if (tableChanged) tempTable.copy(rows = nextRows) else table
+        }
+
+      return if (changed) {
+        state.copy(defaultDataProfiles = nextProfiles, dataTables = nextTables) to true
+      } else {
+        state to false
+      }
+    }
+
+    /**
+     * Replaces every secret/password field value, table cell, and encrypted token in [payload]
+     * with [SecretVault.EXPORT_PLACEHOLDER] so backups never expose secrets.
+     */
+    fun sanitizeBackupPayloadForExport(payload: MyDataBackupPayload): MyDataBackupPayload {
+      val cleanProfiles =
+        payload.defaultDataProfiles.map { profile ->
+          profile.copy(
+            fields =
+              profile.fields.map { field ->
+                if (SecretVault.isSecretField(field) && field.value.isNotBlank()) {
+                  field.copy(value = SecretVault.EXPORT_PLACEHOLDER, isSecret = true)
+                } else if (SecretVault.isEncrypted(field.value)) {
+                  field.copy(value = SecretVault.EXPORT_PLACEHOLDER, isSecret = true)
+                } else {
+                  field
+                }
+              }
+          )
+        }
+      val cleanTables =
+        payload.dataTables.map { table ->
+          table.copy(
+            rows =
+              table.rows.map { row ->
+                row.copy(
+                  cells =
+                    row.cells.mapValues { (col, rawVal) ->
+                      if (
+                        rawVal.isNotBlank() &&
+                          (SecretVault.isSecretColumn(table, col) ||
+                            SecretVault.isEncrypted(rawVal))
+                      ) {
+                        SecretVault.EXPORT_PLACEHOLDER
+                      } else {
+                        rawVal
+                      }
+                    }
+                )
+              }
+          )
+        }
+      return payload.copy(
+        defaultDataProfiles = cleanProfiles,
+        dataTables = cleanTables,
+      )
     }
   }
 
@@ -550,6 +697,7 @@ class WorkspaceToolsRepository(private val context: Context) {
     fieldId: String?,
     label: String,
     value: String,
+    isSecret: Boolean? = null,
   ) {
     val cleanLabel = label.trim().ifBlank { "Custom Field" }
     val cleanValue = value.trim()
@@ -560,14 +708,36 @@ class WorkspaceToolsRepository(private val context: Context) {
             if (profile.id != profileId) {
               profile
             } else if (fieldId == null) {
+              val secretFlag = isSecret ?: SecretVault.isSecretLabel(cleanLabel)
+              val storedVal =
+                if (secretFlag) SecretVault.encryptIfNeeded(cleanValue) else cleanValue
               profile.copy(
-                fields = profile.fields + DefaultDataField(label = cleanLabel, value = cleanValue)
+                fields =
+                  profile.fields +
+                    DefaultDataField(
+                      label = cleanLabel,
+                      value = storedVal,
+                      isSecret = secretFlag,
+                    )
               )
             } else {
               profile.copy(
                 fields =
                   profile.fields.map { f ->
-                    if (f.id == fieldId) f.copy(label = cleanLabel, value = cleanValue) else f
+                    if (f.id == fieldId) {
+                      val secretFlag =
+                        isSecret ?: (f.isSecret || SecretVault.isSecretLabel(cleanLabel))
+                      val storedVal =
+                        when {
+                          secretFlag &&
+                            (SecretVault.isExportPlaceholder(cleanValue) ||
+                              cleanValue == f.value && SecretVault.isEncrypted(f.value)) ->
+                            f.value
+                          secretFlag -> SecretVault.encryptIfNeeded(cleanValue)
+                          else -> cleanValue
+                        }
+                      f.copy(label = cleanLabel, value = storedVal, isSecret = secretFlag)
+                    } else f
                   }
               )
             }
@@ -858,7 +1028,13 @@ class WorkspaceToolsRepository(private val context: Context) {
       payload.defaultDataProfiles.map { profile ->
         profile.copy(
           id = UUID.randomUUID().toString(),
-          fields = profile.fields.map { it.copy(id = UUID.randomUUID().toString()) },
+          fields =
+            profile.fields.map { field ->
+              val secret = field.isSecret || SecretVault.isSecretLabel(field.label)
+              val storedVal =
+                if (secret) SecretVault.encryptIfNeeded(field.value) else field.value
+              field.copy(id = UUID.randomUUID().toString(), value = storedVal, isSecret = secret)
+            },
         )
       }
     val importedWorkspaces =
@@ -876,9 +1052,25 @@ class WorkspaceToolsRepository(private val context: Context) {
       }
     val importedTables =
       payload.dataTables.map { table ->
-        table.copy(
+        val secretCols =
+          table.secretColumns + table.columns.filter { SecretVault.isSecretLabel(it) }.toSet()
+        val withSecretCols = table.copy(secretColumns = secretCols)
+        withSecretCols.copy(
           id = UUID.randomUUID().toString(),
-          rows = table.rows.map { it.copy(id = UUID.randomUUID().toString()) },
+          rows =
+            table.rows.map { row ->
+              row.copy(
+                id = UUID.randomUUID().toString(),
+                cells =
+                  row.cells.mapValues { (col, rawVal) ->
+                    if (SecretVault.isSecretColumn(withSecretCols, col)) {
+                      SecretVault.encryptIfNeeded(rawVal)
+                    } else {
+                      rawVal
+                    }
+                  },
+              )
+            },
         )
       }
     updateState { state ->
@@ -894,11 +1086,13 @@ class WorkspaceToolsRepository(private val context: Context) {
     val cleanCols =
       columns.map { it.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }
         .ifEmpty { listOf("email", "password") }
+    val secretCols = cleanCols.filter { SecretVault.isSecretLabel(it) }.toSet()
     val table =
       DataTableItem(
         name = name.trim().ifBlank { "Untitled Table" },
         columns = cleanCols,
         rows = emptyList(),
+        secretColumns = secretCols,
       )
     updateState { state ->
       state.copy(dataTables = listOf(table) + state.dataTables)
@@ -907,10 +1101,26 @@ class WorkspaceToolsRepository(private val context: Context) {
   }
 
   suspend fun importDataTable(table: DataTableItem): DataTableItem {
+    val secretCols =
+      table.secretColumns + table.columns.filter { SecretVault.isSecretLabel(it) }.toSet()
+    val withSecretCols = table.copy(secretColumns = secretCols)
     val normalized =
-      table.copy(
+      withSecretCols.copy(
         id = UUID.randomUUID().toString(),
-        rows = table.rows.map { it.copy(id = UUID.randomUUID().toString()) },
+        rows =
+          table.rows.map { row ->
+            row.copy(
+              id = UUID.randomUUID().toString(),
+              cells =
+                row.cells.mapValues { (col, rawVal) ->
+                  if (SecretVault.isSecretColumn(withSecretCols, col)) {
+                    SecretVault.encryptIfNeeded(rawVal)
+                  } else {
+                    rawVal
+                  }
+                },
+            )
+          },
       )
     updateState { state ->
       state.copy(dataTables = listOf(normalized) + state.dataTables)
@@ -945,8 +1155,12 @@ class WorkspaceToolsRepository(private val context: Context) {
             if (table.id != tableId) table
             else if (table.columns.any { it.equals(clean, ignoreCase = true) }) table
             else {
+              val nextSecretCols =
+                if (SecretVault.isSecretLabel(clean)) table.secretColumns + clean
+                else table.secretColumns
               table.copy(
                 columns = table.columns + clean,
+                secretColumns = nextSecretCols,
                 rows = table.rows.map { row -> row.copy(cells = row.cells + (clean to "")) },
               )
             }
@@ -964,6 +1178,7 @@ class WorkspaceToolsRepository(private val context: Context) {
             else {
               table.copy(
                 columns = table.columns.filterNot { it == columnName },
+                secretColumns = table.secretColumns.filterNot { it == columnName }.toSet(),
                 rows = table.rows.map { row -> row.copy(cells = row.cells - columnName) },
               )
             }
@@ -983,10 +1198,24 @@ class WorkspaceToolsRepository(private val context: Context) {
           state.dataTables.map { table ->
             if (table.id != tableId) table
             else {
+              val existingRow = rowId?.let { id -> table.rows.firstOrNull { it.id == id } }
               val normalizedCells =
                 buildMap {
                   table.columns.forEach { col ->
-                    put(col, cells[col]?.trim().orEmpty())
+                    val incoming = cells[col]?.trim().orEmpty()
+                    val existingVal = existingRow?.cells?.get(col).orEmpty()
+                    val storedVal =
+                      when {
+                        SecretVault.isSecretColumn(table, col) &&
+                          SecretVault.isExportPlaceholder(incoming) -> existingVal
+                        SecretVault.isSecretColumn(table, col) &&
+                          incoming == existingVal &&
+                          SecretVault.isEncrypted(existingVal) -> existingVal
+                        SecretVault.isSecretColumn(table, col) ->
+                          SecretVault.encryptIfNeeded(incoming)
+                        else -> incoming
+                      }
+                    put(col, storedVal)
                   }
                 }
               if (rowId == null) {
@@ -1029,7 +1258,20 @@ class WorkspaceToolsRepository(private val context: Context) {
           state.dataTables.map { table ->
             if (table.id != tableId) table
             else {
-              val updatedRows = if (replaceExisting) newRows else table.rows + newRows
+              val encryptedRows =
+                newRows.map { row ->
+                  row.copy(
+                    cells =
+                      row.cells.mapValues { (col, rawVal) ->
+                        if (SecretVault.isSecretColumn(table, col)) {
+                          SecretVault.encryptIfNeeded(rawVal)
+                        } else {
+                          rawVal
+                        }
+                      }
+                  )
+                }
+              val updatedRows = if (replaceExisting) encryptedRows else table.rows + encryptedRows
               table.copy(rows = updatedRows)
             }
           }
@@ -1072,7 +1314,11 @@ class WorkspaceToolsRepository(private val context: Context) {
               fields.firstOrNull { it.label.equals(label, ignoreCase = true) }?.value
             }
           } else null
-        put(col, exact ?: byType ?: "${col.trim()}_${Random.nextInt(100, 999)}")
+        val rawVal = exact ?: byType ?: "${col.trim()}_${Random.nextInt(100, 999)}"
+        put(
+          col,
+          if (SecretVault.isSecretLabel(col)) SecretVault.encryptIfNeeded(rawVal) else rawVal,
+        )
       }
     }
   }
@@ -1197,14 +1443,30 @@ class WorkspaceToolsRepository(private val context: Context) {
       DefaultDataField(label = "Username", value = username),
       DefaultDataField(label = "Email", value = email),
       DefaultDataField(label = "Recovery Email", value = recoveryEmail),
-      DefaultDataField(label = "Password", value = password),
-      DefaultDataField(label = "Confirm Password", value = password),
+      DefaultDataField(
+        label = "Password",
+        value = SecretVault.encryptIfNeeded(password),
+        isSecret = true,
+      ),
+      DefaultDataField(
+        label = "Confirm Password",
+        value = SecretVault.encryptIfNeeded(password),
+        isSecret = true,
+      ),
       DefaultDataField(label = "Country Code", value = countryCode),
       DefaultDataField(label = "Phone Number", value = phoneNumber),
       DefaultDataField(label = "Full Phone", value = "$countryCode$phoneNumber"),
       DefaultDataField(label = "Alternate Phone", value = "$countryCode$altPhoneNumber"),
-      DefaultDataField(label = "OTP Code", value = otp),
-      DefaultDataField(label = "PIN Code", value = pin),
+      DefaultDataField(
+        label = "OTP Code",
+        value = SecretVault.encryptIfNeeded(otp),
+        isSecret = true,
+      ),
+      DefaultDataField(
+        label = "PIN Code",
+        value = SecretVault.encryptIfNeeded(pin),
+        isSecret = true,
+      ),
       DefaultDataField(label = "Address", value = street),
       DefaultDataField(label = "Apartment / Suite", value = apt),
       DefaultDataField(label = "City", value = city),
@@ -1219,7 +1481,11 @@ class WorkspaceToolsRepository(private val context: Context) {
       DefaultDataField(label = "Website", value = website),
       DefaultDataField(label = "Social Handle", value = socialHandle),
       DefaultDataField(label = "Security Question", value = secQuestion),
-      DefaultDataField(label = "Security Answer", value = secAnswer),
+      DefaultDataField(
+        label = "Security Answer",
+        value = SecretVault.encryptIfNeeded(secAnswer),
+        isSecret = true,
+      ),
       DefaultDataField(label = "Notes", value = "Auto-generated test & macro profile"),
     )
   }

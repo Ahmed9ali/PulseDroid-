@@ -178,6 +178,7 @@ data class DefaultDataField(
   val id: String = UUID.randomUUID().toString(),
   val label: String,
   val value: String,
+  val isSecret: Boolean = false,
 )
 
 @Serializable
@@ -225,6 +226,7 @@ data class DataTableItem(
   val columns: List<String> = emptyList(),
   val rows: List<DataTableRow> = emptyList(),
   val createdAtMs: Long = System.currentTimeMillis(),
+  val secretColumns: Set<String> = emptySet(),
 )
 
 @Serializable

@@ -216,4 +216,37 @@ class Phase3AutomationTest {
     val disabled = futureDaily.copy(isEnabled = false)
     assertNull(ScheduleCalculator.computeNextTriggerMs(disabled, base.timeInMillis, utc))
   }
+
+  @Test
+  fun shizukuShellUserService_drainsLargeStdoutAndStderrConcurrently() {
+    val script =
+      "for i in \$(seq 1 2500); do echo \"out-\$i\"; echo \"err-\$i\" >&2; done"
+    val result =
+      com.example.engine.ShizukuShellUserService.executeCommandConcurrently(
+        command = arrayOf("sh", "-c", script),
+        timeoutMs = 10_000L,
+      )
+    assertTrue("Expected exit 0, got: $result", result.succeeded)
+    assertEquals(0, result.exitCode)
+    assertTrue(result.output.contains("out-2500"))
+    assertTrue(result.error.contains("err-2500"))
+  }
+
+  @Test
+  fun shizukuShellUserService_timesOutCleanly() {
+    val result =
+      com.example.engine.ShizukuShellUserService.executeCommandConcurrently(
+        command = arrayOf("sh", "-c", "sleep 5"),
+        timeoutMs = 1_000L,
+      )
+    assertFalse(result.succeeded)
+    assertTrue(result.error.contains("timed out", ignoreCase = true))
+  }
+
+  @Test
+  fun scheduledRunItem_defaultsInexactAlarmToFalse() {
+    val item = ScheduledRunItem(name = "Morning Run")
+    assertFalse(item.isInexactAlarm)
+    assertTrue(item.copy(isInexactAlarm = true).isInexactAlarm)
+  }
 }

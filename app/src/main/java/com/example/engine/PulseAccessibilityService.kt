@@ -530,6 +530,44 @@ class PulseAccessibilityService : AccessibilityService() {
     hudOverlayManager?.dismissAll()
   }
 
+  /**
+   * Launches [targetPackage] using this AccessibilityService context so background/scheduled
+   * runs can reliably bring the target app forward after the HUD overlay is visible.
+   */
+  fun launchPackage(targetPackage: String): Boolean {
+    val cleanPkg = targetPackage.trim()
+    if (cleanPkg.isEmpty()) return false
+    val launchIntent = packageManager.getLaunchIntentForPackage(cleanPkg) ?: return false
+    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+    return runCatching {
+        startActivity(launchIntent)
+        true
+      }
+      .getOrDefault(false)
+  }
+
+  /**
+   * Waits up to [timeoutMs] for [targetPackage] to become the active foreground window.
+   */
+  suspend fun waitForAppInForeground(
+    targetPackage: String,
+    timeoutMs: Long = 10_000L,
+  ): Boolean {
+    val cleanPkg = targetPackage.trim()
+    if (cleanPkg.isEmpty()) return false
+    val deadlineMs = System.currentTimeMillis() + timeoutMs.coerceIn(1_000L, 30_000L)
+    while (System.currentTimeMillis() < deadlineMs) {
+      val rootPkg = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
+      val eventPkg = _currentForegroundPackage.value
+      if (rootPkg == cleanPkg || eventPkg == cleanPkg) {
+        return true
+      }
+      delay(150L)
+    }
+    val finalRootPkg = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
+    return finalRootPkg == cleanPkg || _currentForegroundPackage.value == cleanPkg
+  }
+
   fun highlightTargetBounds(rect: Rect?) {
     hudOverlayManager?.highlightBounds(rect)
   }
@@ -629,12 +667,20 @@ class PulseAccessibilityService : AccessibilityService() {
           if (!matchedNode.isFocused) {
             matchedNode.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
           }
+          val plainForTyping = SecretVault.decryptIfEncrypted(valueToType)
+          if (plainForTyping.isEmpty()) {
+            onHighlightBounds(null)
+            return StepReplayResult(
+              succeeded = false,
+              message = "Unable to decrypt secret value for '${step.columnMapping.ifBlank { step.resolvedFieldType.label }}'",
+            )
+          }
           val args =
             Bundle().apply {
-              putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, valueToType)
+              putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, plainForTyping)
             }
           val ok = matchedNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-          val logVal = FieldTypeMapper.maskValue(valueToType, isSecret)
+          val logVal = FieldTypeMapper.maskValue(valueToType, isSecret || SecretVault.isEncrypted(valueToType))
           onHighlightBounds(null)
           StepReplayResult(
             succeeded = ok,
@@ -739,7 +785,9 @@ class PulseAccessibilityService : AccessibilityService() {
             val tapped = performTap(tapX, tapY, 60L)
             if (tapped && !resolvedText.isNullOrEmpty()) {
               delay(250L)
-              val typed = inputTextIntoFocusedNode(resolvedText)
+              val plainForTyping = SecretVault.decryptIfEncrypted(resolvedText)
+              val typed =
+                if (plainForTyping.isNotEmpty()) inputTextIntoFocusedNode(plainForTyping) else false
               typed
             } else {
               false
@@ -1772,18 +1820,26 @@ class PulseAccessibilityService : AccessibilityService() {
       _capturedTarget.value = null
     }
 
+    suspend fun waitForInstance(timeoutMs: Long = 10_000L): PulseAccessibilityService? {
+      instance?.let { return it }
+      val deadlineMs = System.currentTimeMillis() + timeoutMs.coerceIn(500L, 30_000L)
+      while (System.currentTimeMillis() < deadlineMs) {
+        instance?.let { return it }
+        delay(200L)
+      }
+      return instance
+    }
+
     fun launchAppAndRecord(
       context: Context,
       targetPackage: String,
       recorder: ActionRecorderEngine,
     ): Boolean {
       val service = instance ?: return false
-      val launchIntent = context.packageManager.getLaunchIntentForPackage(targetPackage) ?: return false
+      if (context.packageManager.getLaunchIntentForPackage(targetPackage) == null) return false
       recorder.startRecording(clearPrevious = false, targetPackage = targetPackage)
       service.showRecordingHud()
-      launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-      runCatching { context.startActivity(launchIntent) }
-      return true
+      return service.launchPackage(targetPackage)
     }
 
     fun isEnabledInSettings(context: Context): Boolean {

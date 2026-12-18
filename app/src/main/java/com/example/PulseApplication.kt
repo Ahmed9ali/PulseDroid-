@@ -34,6 +34,7 @@ class PulseApplication : Application() {
 
   override fun onCreate() {
     super.onCreate()
+    com.example.engine.ShizukuBridge.init(this)
     actionExecutor.ensureNotificationChannels()
     appScope.launch { macroRepository.ensureSeeded() }
   }

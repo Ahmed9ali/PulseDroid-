@@ -356,8 +356,9 @@ object FieldTypeMapper {
   fun isSecretType(fieldType: FieldType): Boolean = fieldType.isSecret
 
   fun maskValue(value: String?, isSecret: Boolean): String {
-    if (value.isNullOrEmpty()) return if (isSecret) MASKED_SECRET else ""
-    return if (isSecret) MASKED_SECRET else value
+    if (isSecret || SecretVault.isEncrypted(value)) return MASKED_SECRET
+    if (value.isNullOrEmpty()) return ""
+    return value
   }
 
   /**
@@ -429,7 +430,7 @@ object FieldTypeMapper {
     return classify(hint = clean, viewId = clean)
   }
 
-  fun isSecretColumn(columnName: String): Boolean = classifyColumnName(columnName).isSecret
+  fun isSecretColumn(columnName: String): Boolean = SecretVault.isSecretLabel(columnName)
 
   /**
    * Finds the best matching column name in [columns] for the given [step].

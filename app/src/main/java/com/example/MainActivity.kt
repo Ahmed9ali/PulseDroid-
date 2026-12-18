@@ -691,8 +691,8 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                 DefaultDataScreen(
                   profile = profile,
                   onGenerateAll = { viewModel.generateAllDefaultDataFields(args.profileId) },
-                  onUpsertField = { fieldId, label, value ->
-                    viewModel.upsertDefaultDataField(args.profileId, fieldId, label, value)
+                  onUpsertField = { fieldId, label, value, isSecret ->
+                    viewModel.upsertDefaultDataField(args.profileId, fieldId, label, value, isSecret)
                   },
                   onDeleteField = { fieldId ->
                     viewModel.deleteDefaultDataField(args.profileId, fieldId)

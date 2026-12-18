@@ -52,6 +52,7 @@ data class ScheduledRunItem(
   val clearAppDataBeforeRow: Boolean = false,
   val clearAppDataPackage: String = "",
   val nextTriggerAtMs: Long? = null,
+  val isInexactAlarm: Boolean = false,
   val lastRunAtMs: Long? = null,
   val lastResult: String = "Never run",
 )

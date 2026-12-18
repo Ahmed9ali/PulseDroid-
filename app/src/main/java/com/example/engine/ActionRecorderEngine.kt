@@ -1492,7 +1492,26 @@ class ActionRecorderEngine {
         } else {
           null
         }
-      val isSecret = step.isSecret || step.resolvedFieldType.isSecret
+      val matchedCol =
+        if (step.kind == RecordedStepKind.INPUT_TEXT && columns.isNotEmpty()) {
+          FieldTypeMapper.findMatchingColumn(step, columns)
+        } else {
+          null
+        }
+      val isSecret =
+        step.isSecret ||
+          step.resolvedFieldType.isSecret ||
+          SecretVault.isEncrypted(resolvedText) ||
+          (matchedCol != null && SecretVault.isSecretLabel(matchedCol)) ||
+          (step.customFieldName.isNotBlank() && SecretVault.isSecretLabel(step.customFieldName)) ||
+          (profile != null &&
+            step.kind == RecordedStepKind.INPUT_TEXT &&
+            profile.fields.any { f ->
+              SecretVault.isSecretField(f) &&
+                (f.label.equals(step.customFieldName.trim(), ignoreCase = true) ||
+                  step.resolvedFieldType.profileLabels.any { it.equals(f.label, ignoreCase = true) })
+            })
+      val stepForExec = if (isSecret && !step.isSecret) step.copy(isSecret = true) else step
       val maskedText =
         if (resolvedText != null) FieldTypeMapper.maskValue(resolvedText, isSecret) else null
 
@@ -1508,7 +1527,7 @@ class ActionRecorderEngine {
       for (attempt in 1..maxStepAttempts) {
         outcome =
           executeSingleStep(
-            step = step,
+            step = stepForExec,
             resolvedText = resolvedText,
             maskedText = maskedText,
             isSecret = isSecret,
@@ -1658,9 +1677,15 @@ class ActionRecorderEngine {
         if (nodeReplayExecutor != null && step.kind != RecordedStepKind.APP_SWITCH) {
           nodeReplayExecutor(step, resolvedText, onHighlightBounds) { _isPaused.value }
         } else {
-          val safeParams =
+          val plainForTyping =
             if (step.kind == RecordedStepKind.INPUT_TEXT && resolvedText != null) {
-              step.params + ("text" to resolvedText)
+              SecretVault.decryptIfEncrypted(resolvedText)
+            } else {
+              null
+            }
+          val safeParams =
+            if (step.kind == RecordedStepKind.INPUT_TEXT && plainForTyping != null) {
+              step.params + ("text" to plainForTyping)
             } else {
               step.params
             }
