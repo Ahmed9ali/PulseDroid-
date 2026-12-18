@@ -29,7 +29,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Dataset
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ContainedLoadingIndicator
@@ -73,6 +76,7 @@ fun MacrosScreen(
   onToggleEngineService: (Boolean) -> Unit,
   onOpenAccessibilitySettings: () -> Unit,
   onOpenTool: (DashboardTool) -> Unit,
+  onOpenSchedules: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val haptics = LocalHapticEngine.current
@@ -192,6 +196,8 @@ fun MacrosScreen(
           val threeCardRowHeight = ((maxWidth - 20.dp) / 3f).coerceIn(118.dp, 144.dp)
           val dataSetsCount =
             workspaceTools.defaultDataProfiles.size + workspaceTools.groupDataWorkspaces.size
+          val schedulesCount = workspaceTools.schedules.size
+          val enabledSchedulesCount = workspaceTools.schedules.count { it.isEnabled }
 
           Column(
             modifier = Modifier.fillMaxWidth(),
@@ -249,6 +255,19 @@ fun MacrosScreen(
               }
             }
 
+            HomeActionRowCard(
+              title = "Record",
+              subtitle = "Record & replay in any app",
+              icon = Icons.Filled.FiberManualRecord,
+              iconTint = MaterialTheme.colorScheme.error,
+              iconContainer = MaterialTheme.colorScheme.errorContainer,
+              onClick = {
+                haptics.click()
+                onOpenTool(DashboardTool.ACTION_RECORDER)
+              },
+              modifier = Modifier.fillMaxWidth().testTag("home_record_card"),
+            )
+
             Row(
               modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
               horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -281,6 +300,26 @@ fun MacrosScreen(
                 modifier = Modifier.weight(1f).fillMaxHeight().testTag("home_my_scripts_card"),
               )
             }
+
+            HomeActionRowCard(
+              title = "Schedules",
+              subtitle =
+                when {
+                  schedulesCount == 0 -> "Run scripts automatically on a timer"
+                  enabledSchedulesCount == 1 -> "1 active schedule"
+                  enabledSchedulesCount > 1 -> "$enabledSchedulesCount active schedules"
+                  schedulesCount == 1 -> "1 saved schedule (paused)"
+                  else -> "$schedulesCount saved schedules (paused)"
+                },
+              icon = Icons.Filled.Schedule,
+              iconTint = MaterialTheme.colorScheme.primary,
+              iconContainer = MaterialTheme.colorScheme.primaryContainer,
+              onClick = {
+                haptics.click()
+                onOpenSchedules()
+              },
+              modifier = Modifier.fillMaxWidth().testTag("home_schedules_card"),
+            )
           }
         }
       }
@@ -346,6 +385,69 @@ private fun HomeSecondaryCard(
           overflow = TextOverflow.Ellipsis,
         )
       }
+    }
+  }
+}
+
+@Composable
+private fun HomeActionRowCard(
+  title: String,
+  subtitle: String,
+  icon: ImageVector,
+  iconTint: Color,
+  iconContainer: Color,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Surface(
+    onClick = onClick,
+    modifier = modifier.heightIn(min = 76.dp),
+    shape = RoundedCornerShape(22.dp),
+    color = MaterialTheme.colorScheme.surfaceContainer,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    tonalElevation = 1.dp,
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      Surface(
+        shape = RoundedCornerShape(15.dp),
+        color = iconContainer,
+        modifier = Modifier.size(44.dp),
+      ) {
+        Icon(
+          imageVector = icon,
+          contentDescription = title,
+          tint = iconTint,
+          modifier = Modifier.padding(10.dp),
+        )
+      }
+      Column(
+        modifier = Modifier.weight(1f),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+      ) {
+        Text(
+          text = title,
+          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+          color = MaterialTheme.colorScheme.onSurface,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+          text = subtitle,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+      Icon(
+        imageVector = Icons.Filled.ChevronRight,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
     }
   }
 }

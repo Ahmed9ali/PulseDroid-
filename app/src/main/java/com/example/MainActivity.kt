@@ -460,6 +460,7 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                       else -> viewModel.openToolSheet(tool)
                     }
                   },
+                  onOpenSchedules = { navController.navigate(PulseRoute.Schedules) },
                 )
               }
 
