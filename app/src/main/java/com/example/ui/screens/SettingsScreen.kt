@@ -57,6 +57,7 @@ import com.example.ui.components.ExpressiveConnectedFilterGroup
 import com.example.ui.components.PhysicsSwitch
 import com.example.ui.components.PulseTopAppBar
 import com.example.ui.haptics.LocalHapticEngine
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -108,7 +109,7 @@ fun SettingsScreen(
         Modifier.fillMaxSize()
           .padding(innerPadding)
           .verticalScroll(rememberScrollState())
-          .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 108.dp),
+          .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
       verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -341,7 +342,7 @@ fun SettingsScreen(
                   modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                   verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                  Text("System Blue Day theme is active by default")
+                  Text("Current theme: ${preferences.themeMode.label}")
                   ExpressiveConnectedFilterGroup(
                     items = ThemeMode.entries,
                     selectedItem = preferences.themeMode,
@@ -420,7 +421,7 @@ fun SettingsScreen(
               supportingContent = {
                 Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
                   Text(
-                    text = "${String.format("%.1f", preferences.shakeSensitivity)} m/s² sensitivity",
+                    text = "${String.format(Locale.US, "%.1f", preferences.shakeSensitivity)} m/s² sensitivity",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )

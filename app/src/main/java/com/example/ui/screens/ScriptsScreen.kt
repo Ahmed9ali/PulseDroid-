@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -90,6 +91,8 @@ fun ScriptsScreen(
   val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
   var editingScript by remember { mutableStateOf<CustomScript?>(null) }
+  BackHandler(enabled = editingScript != null) { editingScript = null }
+
   var draftName by remember(editingScript?.id) { mutableStateOf(editingScript?.name ?: "") }
   var draftDesc by remember(editingScript?.id) { mutableStateOf(editingScript?.description ?: "") }
   var draftCode by remember(editingScript?.id) {
@@ -133,9 +136,54 @@ fun ScriptsScreen(
   ) { innerPadding ->
     LazyColumn(
       modifier = Modifier.fillMaxSize().padding(innerPadding),
-      contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 112.dp),
+      contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 96.dp),
       verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
+      if (editingScript == null && consoleState.result != null) {
+        item(key = "quick_console_output") {
+          val res = consoleState.result
+          Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border =
+              BorderStroke(
+                1.dp,
+                if (res.success) pulseColors.constraintAccent.copy(alpha = 0.5f)
+                else MaterialTheme.colorScheme.error.copy(alpha = 0.6f),
+              ),
+          ) {
+            Column(
+              modifier = Modifier.fillMaxWidth().padding(14.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Icon(
+                  Icons.Filled.Terminal,
+                  contentDescription = null,
+                  modifier = Modifier.size(16.dp),
+                  tint =
+                    if (res.success) pulseColors.constraintAccent
+                    else MaterialTheme.colorScheme.error,
+                )
+                Text(
+                  text =
+                    if (res.success) "Last Console Output (${res.durationMs}ms)"
+                    else "Script Error (Line ${res.errorLine})",
+                  style = MaterialTheme.typography.labelMedium,
+                )
+              }
+              Text(
+                text = res.logs.joinToString("\n").ifBlank { res.errorMessage ?: "No console output." },
+                style = CodeTextStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
+      }
       if (editingScript != null) {
         item(key = "script_editor_card") {
           Surface(

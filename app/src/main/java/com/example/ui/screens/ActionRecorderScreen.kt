@@ -155,7 +155,7 @@ fun ActionRecorderScreen(
   ) { innerPadding ->
     LazyColumn(
       modifier = Modifier.fillMaxSize().padding(innerPadding),
-      contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 112.dp),
+      contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
       verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
       // Recorder Control Card

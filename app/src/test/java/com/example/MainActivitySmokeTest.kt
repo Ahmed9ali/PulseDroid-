@@ -22,6 +22,7 @@ class MainActivitySmokeTest {
   fun launchesAndNavigatesAllTabsIncludingRecorderAndAccountFlow() {
     composeRule.waitForIdle()
     composeRule.onNodeWithText("PulseDroid").assertIsDisplayed()
+    composeRule.onNodeWithText("Home").assertIsDisplayed()
     composeRule.onNodeWithTag("appbar_accessibility_button").assertIsDisplayed()
     composeRule.onNodeWithTag("new_macro_fab").assertIsDisplayed()
     composeRule.onNodeWithTag("account_summary_card").assertIsDisplayed().performClick()

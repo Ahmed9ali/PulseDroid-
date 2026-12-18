@@ -27,21 +27,24 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.FiberManualRecord
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -60,6 +63,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -141,7 +145,7 @@ private data class TopTab(
 
 private val TOP_TABS =
   listOf(
-    TopTab(PulseRoute.Macros, "Macros", Icons.Filled.Bolt, Icons.Outlined.Bolt, "nav_macros"),
+    TopTab(PulseRoute.Macros, "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_macros"),
     TopTab(
       PulseRoute.Recorder,
       "Record",
@@ -177,7 +181,6 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
   val haptics = rememberHapticEngine(enabled = prefs.hapticsEnabled)
 
   val allMacros by viewModel.allMacros.collectAsStateWithLifecycle()
-  val filteredMacros by viewModel.filteredMacros.collectAsStateWithLifecycle()
   val scripts by viewModel.scripts.collectAsStateWithLifecycle()
   val logs by viewModel.executionLogs.collectAsStateWithLifecycle()
   val diagnostics by viewModel.diagnostics.collectAsStateWithLifecycle()
@@ -293,6 +296,10 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                   }
                 }
                 if (!useRail) {
+                  HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                  )
                   NavigationBar {
                     TOP_TABS.forEach { tab ->
                       val selected = currentDestination?.hasRoute(tab.route::class) == true
@@ -324,7 +331,10 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
             }
           },
         ) { outerPadding ->
-          Row(modifier = Modifier.fillMaxSize().padding(outerPadding)) {
+          Row(
+            modifier =
+              Modifier.fillMaxSize().padding(outerPadding).consumeWindowInsets(outerPadding)
+          ) {
             if (isTopTab && useRail) {
               NavigationRail {
                 TOP_TABS.forEach { tab ->
@@ -380,7 +390,7 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                   }
                 }
                 MacrosScreen(
-                  macros = filteredMacros,
+                  macros = allMacros,
                   isServiceRunning = isServiceRunning,
                   isAccessibilityActive =
                     isAccessibilityConnected || diagnostics.isAccessibilityActive,
@@ -484,30 +494,43 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
               composable<PulseRoute.MacroEditor> { entry ->
                 val args = entry.toRoute<PulseRoute.MacroEditor>()
                 var loadedMacro by remember(args.macroId) { mutableStateOf<Macro?>(null) }
+                var isLoadingMacro by remember(args.macroId) { mutableStateOf(args.macroId > 0L) }
                 LaunchedEffect(args.macroId) {
-                  loadedMacro = if (args.macroId > 0L) viewModel.getMacro(args.macroId) else null
+                  if (args.macroId > 0L) {
+                    loadedMacro = viewModel.getMacro(args.macroId)
+                    isLoadingMacro = false
+                  } else {
+                    loadedMacro = null
+                    isLoadingMacro = false
+                  }
                 }
-                MacroEditorScreen(
-                  initialMacro = loadedMacro,
-                  availableScripts = scripts,
-                  pickedCoordinates = pickedCoordinates,
-                  onClearPickedCoordinates = { pickedCoordinates = null },
-                  onOpenGestureStudioForAction = { actionType ->
-                    val modeName =
-                      when (actionType) {
-                        ActionType.SCREEN_SWIPE -> GestureStudioMode.SWIPE.name
-                        ActionType.LONG_PRESS -> GestureStudioMode.LONG_PRESS.name
-                        else -> GestureStudioMode.TAP.name
-                      }
-                    navController.navigate(
-                      PulseRoute.GestureStudio(returnToEditor = true, mode = modeName)
-                    )
-                  },
-                  onSaveMacro = { macro ->
-                    viewModel.saveMacro(macro) { navController.popBackStack() }
-                  },
-                  onBack = { navController.popBackStack() },
-                )
+                if (isLoadingMacro) {
+                  Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                  }
+                } else {
+                  MacroEditorScreen(
+                    initialMacro = loadedMacro,
+                    availableScripts = scripts,
+                    pickedCoordinates = pickedCoordinates,
+                    onClearPickedCoordinates = { pickedCoordinates = null },
+                    onOpenGestureStudioForAction = { actionType ->
+                      val modeName =
+                        when (actionType) {
+                          ActionType.SCREEN_SWIPE -> GestureStudioMode.SWIPE.name
+                          ActionType.LONG_PRESS -> GestureStudioMode.LONG_PRESS.name
+                          else -> GestureStudioMode.TAP.name
+                        }
+                      navController.navigate(
+                        PulseRoute.GestureStudio(returnToEditor = true, mode = modeName)
+                      )
+                    },
+                    onSaveMacro = { macro ->
+                      viewModel.saveMacro(macro) { navController.popBackStack() }
+                    },
+                    onBack = { navController.popBackStack() },
+                  )
+                }
               }
 
               composable<PulseRoute.GestureStudio> { entry ->

@@ -109,7 +109,7 @@ fun LogsScreen(
   ) { innerPadding ->
     LazyColumn(
       modifier = Modifier.fillMaxSize().padding(innerPadding),
-      contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 108.dp),
+      contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 28.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       item(key = "log_filters") {

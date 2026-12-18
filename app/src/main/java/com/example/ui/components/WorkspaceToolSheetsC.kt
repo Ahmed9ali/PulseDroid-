@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,6 +39,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,16 +76,21 @@ fun NotificationBarSheet(
   onDismiss: () -> Unit,
 ) {
   val haptics = LocalHapticEngine.current
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var slotLabel by remember { mutableStateOf("") }
   var macroName by remember { mutableStateOf(macros.firstOrNull()?.name ?: "") }
+  var statusNote by remember { mutableStateOf<String?>(null) }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
+    sheetState = sheetState,
     containerColor = MaterialTheme.colorScheme.background,
   ) {
     Column(
       modifier =
         Modifier.fillMaxWidth()
+          .imePadding()
+          .navigationBarsPadding()
           .verticalScroll(rememberScrollState())
           .padding(horizontal = 20.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -92,6 +100,7 @@ fun NotificationBarSheet(
         subtitle = "Customize persistent tray layout & quick-action buttons",
         onDismiss = onDismiss,
       )
+      SheetInlineStatusBanner(statusNote)
 
       Surface(
         shape = MaterialTheme.shapes.extraLarge,
@@ -121,6 +130,7 @@ fun NotificationBarSheet(
             onClick = {
               haptics.confirm()
               onPreviewNotification()
+              statusNote = "Sent preview notification to the system tray."
             },
             modifier = Modifier.fillMaxWidth().testTag("preview_notif_bar_button"),
           ) {
@@ -156,7 +166,9 @@ fun NotificationBarSheet(
           Button(
             onClick = {
               haptics.confirm()
+              val label = slotLabel.trim().ifBlank { "Quick Trigger" }
               onAddSlot(slotLabel, macroName)
+              statusNote = "Pinned \"$label\" to notification bar."
               slotLabel = ""
             },
             modifier = Modifier.fillMaxWidth(),
@@ -235,18 +247,23 @@ fun RemoteControlSheet(
   onDismiss: () -> Unit,
 ) {
   val haptics = LocalHapticEngine.current
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
   var cmdName by remember { mutableStateOf("") }
   var cmdKey by remember { mutableStateOf("") }
   var targetMacro by remember { mutableStateOf(macros.firstOrNull()?.name ?: "") }
+  var statusNote by remember { mutableStateOf<String?>(null) }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
+    sheetState = sheetState,
     containerColor = MaterialTheme.colorScheme.background,
   ) {
     Column(
       modifier =
         Modifier.fillMaxWidth()
+          .imePadding()
+          .navigationBarsPadding()
           .verticalScroll(rememberScrollState())
           .padding(horizontal = 20.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -256,6 +273,7 @@ fun RemoteControlSheet(
         subtitle = "Trigger macros remotely via signed webhook commands",
         onDismiss = onDismiss,
       )
+      SheetInlineStatusBanner(statusNote)
 
       Surface(
         shape = MaterialTheme.shapes.extraLarge,
@@ -290,6 +308,7 @@ fun RemoteControlSheet(
                 onClick = {
                   haptics.click()
                   clipboard.setText(AnnotatedString("${config.endpointUrl}?token=${config.deviceToken}"))
+                  statusNote = "Copied endpoint URL with token to clipboard."
                 }
               ) {
                 Icon(Icons.Filled.ContentCopy, contentDescription = "Copy Endpoint URL")
@@ -298,6 +317,7 @@ fun RemoteControlSheet(
                 onClick = {
                   haptics.click()
                   onRegenerateToken()
+                  statusNote = "Rotated remote device token."
                 }
               ) {
                 Icon(Icons.Filled.Refresh, contentDescription = "Rotate Token")
@@ -340,7 +360,9 @@ fun RemoteControlSheet(
           Button(
             onClick = {
               haptics.confirm()
+              val label = cmdName.trim().ifBlank { "Remote Trigger" }
               onAddCommand(cmdName, cmdKey, targetMacro)
+              statusNote = "Created remote command \"$label\"."
               cmdName = ""
               cmdKey = ""
             },
@@ -378,6 +400,7 @@ fun RemoteControlSheet(
               onClick = {
                 haptics.confirm()
                 onTriggerCommand(cmd)
+                statusNote = "Triggered remote command \"${cmd.name}\"."
               }
             ) {
               Icon(Icons.Filled.PlayArrow, contentDescription = "Test ${cmd.name}", tint = MaterialTheme.colorScheme.primary)
@@ -411,18 +434,23 @@ fun WidgetsSheet(
   onDismiss: () -> Unit,
 ) {
   val haptics = LocalHapticEngine.current
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var tileTitle by remember { mutableStateOf("") }
   var macroName by remember { mutableStateOf(macros.firstOrNull()?.name ?: "") }
   var styleLabel by remember { mutableStateOf("Square Tile") }
+  var statusNote by remember { mutableStateOf<String?>(null) }
   val styles = listOf("Square Tile", "Compact Pill", "Status Meter")
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
+    sheetState = sheetState,
     containerColor = MaterialTheme.colorScheme.background,
   ) {
     Column(
       modifier =
         Modifier.fillMaxWidth()
+          .imePadding()
+          .navigationBarsPadding()
           .verticalScroll(rememberScrollState())
           .padding(horizontal = 20.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -432,6 +460,7 @@ fun WidgetsSheet(
         subtitle = "Configure quick-launch home widget tiles & tap to test",
         onDismiss = onDismiss,
       )
+      SheetInlineStatusBanner(statusNote)
 
       Surface(
         shape = MaterialTheme.shapes.extraLarge,
@@ -464,7 +493,9 @@ fun WidgetsSheet(
           Button(
             onClick = {
               haptics.confirm()
+              val label = tileTitle.trim().ifBlank { "Macro Tile" }
               onAddTile(tileTitle, macroName, styleLabel)
+              statusNote = "Created widget tile \"$label\"."
               tileTitle = ""
             },
             modifier = Modifier.fillMaxWidth(),
@@ -499,6 +530,7 @@ fun WidgetsSheet(
               onClick = {
                 haptics.confirm()
                 onTriggerTile(tile)
+                statusNote = "Launched widget tile \"${tile.title}\"."
               }
             ) {
               Icon(Icons.Filled.PlayArrow, contentDescription = "Launch ${tile.title}", tint = MaterialTheme.colorScheme.primary)
@@ -533,14 +565,18 @@ fun SharedScenesSheet(
 ) {
   val context = LocalContext.current
   val haptics = LocalHapticEngine.current
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  var statusNote by remember { mutableStateOf<String?>(null) }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
+    sheetState = sheetState,
     containerColor = MaterialTheme.colorScheme.background,
   ) {
     Column(
       modifier =
         Modifier.fillMaxWidth()
+          .navigationBarsPadding()
           .verticalScroll(rememberScrollState())
           .padding(horizontal = 20.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -550,6 +586,7 @@ fun SharedScenesSheet(
         subtitle = "Install ready-made automation scenes or share yours",
         onDismiss = onDismiss,
       )
+      SheetInlineStatusBanner(statusNote)
 
       macros.firstOrNull()?.let { latestMacro ->
         Surface(
@@ -570,6 +607,7 @@ fun SharedScenesSheet(
               onClick = {
                 haptics.confirm()
                 onShareMacroAsScene(latestMacro)
+                statusNote = "Published \"${latestMacro.name}\" to Shared Scenes."
                 val share =
                   Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
@@ -613,6 +651,7 @@ fun SharedScenesSheet(
                 onClick = {
                   haptics.click()
                   onRunScenePreview(scene)
+                  statusNote = "Running preview of \"${scene.title}\"."
                 },
                 modifier = Modifier.weight(1f),
               ) {
@@ -624,6 +663,7 @@ fun SharedScenesSheet(
                 onClick = {
                   haptics.confirm()
                   onInstallScene(scene)
+                  statusNote = "Installed \"${scene.title}\" to your macros."
                 },
                 modifier = Modifier.weight(1f),
               ) {

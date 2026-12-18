@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,6 +31,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,13 +53,16 @@ fun PluginsSheet(
   onTogglePlugin: (id: String, enabled: Boolean) -> Unit,
   onDismiss: () -> Unit,
 ) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   ModalBottomSheet(
     onDismissRequest = onDismiss,
+    sheetState = sheetState,
     containerColor = MaterialTheme.colorScheme.background,
   ) {
     Column(
       modifier =
         Modifier.fillMaxWidth()
+          .navigationBarsPadding()
           .verticalScroll(rememberScrollState())
           .padding(horizontal = 20.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -119,16 +125,21 @@ fun CellTowersSheet(
   onDismiss: () -> Unit,
 ) {
   val haptics = LocalHapticEngine.current
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var groupName by remember { mutableStateOf("") }
   var cellIds by remember { mutableStateOf("") }
+  var statusNote by remember { mutableStateOf<String?>(null) }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
+    sheetState = sheetState,
     containerColor = MaterialTheme.colorScheme.background,
   ) {
     Column(
       modifier =
         Modifier.fillMaxWidth()
+          .imePadding()
+          .navigationBarsPadding()
           .verticalScroll(rememberScrollState())
           .padding(horizontal = 20.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -138,6 +149,7 @@ fun CellTowersSheet(
         subtitle = "Monitor cellular tower groups for zero-GPS area triggers",
         onDismiss = onDismiss,
       )
+      SheetInlineStatusBanner(statusNote)
 
       Surface(
         shape = MaterialTheme.shapes.extraLarge,
@@ -165,7 +177,9 @@ fun CellTowersSheet(
           Button(
             onClick = {
               haptics.confirm()
+              val label = groupName.trim().ifBlank { "Cell Group" }
               onAddGroup(groupName, cellIds)
+              statusNote = "Added tower group \"$label\"."
               groupName = ""
               cellIds = ""
             },
@@ -238,18 +252,23 @@ fun GeoFencesSheet(
   onDismiss: () -> Unit,
 ) {
   val haptics = LocalHapticEngine.current
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var zoneName by remember { mutableStateOf("") }
   var latInput by remember { mutableStateOf("37.4220") }
   var lngInput by remember { mutableStateOf("-122.0841") }
   var radiusInput by remember { mutableStateOf("250") }
+  var statusNote by remember { mutableStateOf<String?>(null) }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
+    sheetState = sheetState,
     containerColor = MaterialTheme.colorScheme.background,
   ) {
     Column(
       modifier =
         Modifier.fillMaxWidth()
+          .imePadding()
+          .navigationBarsPadding()
           .verticalScroll(rememberScrollState())
           .padding(horizontal = 20.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -259,6 +278,7 @@ fun GeoFencesSheet(
         subtitle = "Manage location radius zones for arrival & exit triggers",
         onDismiss = onDismiss,
       )
+      SheetInlineStatusBanner(statusNote)
 
       Surface(
         shape = MaterialTheme.shapes.extraLarge,
@@ -301,10 +321,12 @@ fun GeoFencesSheet(
           Button(
             onClick = {
               haptics.confirm()
-              val lat = latInput.toDoubleOrNull() ?: 37.4220
-              val lng = lngInput.toDoubleOrNull() ?: -122.0841
-              val rad = radiusInput.toIntOrNull() ?: 250
+              val lat = (latInput.toDoubleOrNull() ?: 37.4220).coerceIn(-90.0, 90.0)
+              val lng = (lngInput.toDoubleOrNull() ?: -122.0841).coerceIn(-180.0, 180.0)
+              val rad = (radiusInput.toIntOrNull() ?: 250).coerceIn(50, 50_000)
+              val label = zoneName.trim().ifBlank { "Geo Zone" }
               onAddZone(zoneName, lat, lng, rad)
+              statusNote = "Added geofence \"$label\" (${rad}m)."
               zoneName = ""
             },
             modifier = Modifier.fillMaxWidth(),

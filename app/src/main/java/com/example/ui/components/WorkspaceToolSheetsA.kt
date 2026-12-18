@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,6 +43,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,21 +79,27 @@ fun ActionBlockSheet(
   onDismiss: () -> Unit,
 ) {
   val haptics = LocalHapticEngine.current
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var nameInput by remember { mutableStateOf("") }
   var descInput by remember { mutableStateOf("") }
+  var statusNote by remember { mutableStateOf<String?>(null) }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
+    sheetState = sheetState,
     containerColor = MaterialTheme.colorScheme.background,
   ) {
     Column(
       modifier =
         Modifier.fillMaxWidth()
+          .imePadding()
+          .navigationBarsPadding()
           .verticalScroll(rememberScrollState())
           .padding(horizontal = 20.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
       SheetTitleRow(title = "Action Blocks & Studio", subtitle = "Reusable action sequences & capture tools", onDismiss = onDismiss)
+      SheetInlineStatusBanner(statusNote)
 
       Surface(
         shape = MaterialTheme.shapes.extraLarge,
@@ -166,7 +175,9 @@ fun ActionBlockSheet(
           Button(
             onClick = {
               haptics.confirm()
+              val blockName = nameInput.trim().ifBlank { "Action Block" }
               onAddBlock(nameInput, descInput)
+              statusNote = "Saved action block \"$blockName\"."
               nameInput = ""
               descInput = ""
             },
@@ -199,6 +210,7 @@ fun ActionBlockSheet(
               onClick = {
                 haptics.confirm()
                 onRunBlock(block)
+                statusNote = "Executed \"${block.name}\"."
               }
             ) {
               Icon(Icons.Filled.PlayArrow, contentDescription = "Run ${block.name}")
@@ -232,6 +244,7 @@ fun ImportExportSheet(
   val context = LocalContext.current
   val haptics = LocalHapticEngine.current
   @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var importInput by remember { mutableStateOf("") }
   var statusNote by remember { mutableStateOf<String?>(null) }
 
@@ -258,9 +271,9 @@ fun ImportExportSheet(
           }.getOrNull()
         if (!content.isNullOrBlank()) {
           importInput = content
-          if (onImportJson(content)) {
-            statusNote = "Imported macros from file."
-          }
+          statusNote =
+            if (onImportJson(content)) "Imported macros from file."
+            else "Selected file is not valid macro JSON."
         } else {
           statusNote = "Selected file is empty."
         }
@@ -269,16 +282,20 @@ fun ImportExportSheet(
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
+    sheetState = sheetState,
     containerColor = MaterialTheme.colorScheme.background,
   ) {
     Column(
       modifier =
         Modifier.fillMaxWidth()
+          .imePadding()
+          .navigationBarsPadding()
           .verticalScroll(rememberScrollState())
           .padding(horizontal = 20.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
       SheetTitleRow(title = "Import & Export", subtitle = "Backup or restore $macroCount macro(s) as JSON", onDismiss = onDismiss)
+      SheetInlineStatusBanner(statusNote)
 
       Surface(
         shape = MaterialTheme.shapes.extraLarge,
@@ -376,20 +393,20 @@ fun ImportExportSheet(
               Text("Pick File")
             }
             Button(
+              enabled = importInput.isNotBlank(),
               onClick = {
                 haptics.confirm()
                 if (onImportJson(importInput)) {
                   importInput = ""
                   statusNote = "Imported macros cleanly."
+                } else {
+                  statusNote = "Invalid or empty macro JSON."
                 }
               },
               modifier = Modifier.weight(1f),
             ) {
               Text("Import JSON")
             }
-          }
-          statusNote?.let { note ->
-            Text(note, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
           }
         }
       }
@@ -408,22 +425,28 @@ fun GlobalVariablesSheet(
   onDismiss: () -> Unit,
 ) {
   val haptics = LocalHapticEngine.current
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var varName by remember { mutableStateOf("") }
   var varType by remember { mutableStateOf(GlobalVarType.STRING) }
   var varValue by remember { mutableStateOf("") }
+  var statusNote by remember { mutableStateOf<String?>(null) }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
+    sheetState = sheetState,
     containerColor = MaterialTheme.colorScheme.background,
   ) {
     Column(
       modifier =
         Modifier.fillMaxWidth()
+          .imePadding()
+          .navigationBarsPadding()
           .verticalScroll(rememberScrollState())
           .padding(horizontal = 20.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
       SheetTitleRow(title = "Global Variables", subtitle = "Shared state across macros & scripts", onDismiss = onDismiss)
+      SheetInlineStatusBanner(statusNote)
 
       Surface(
         shape = MaterialTheme.shapes.extraLarge,
@@ -455,10 +478,13 @@ fun GlobalVariablesSheet(
             modifier = Modifier.fillMaxWidth(),
           )
           Button(
+            enabled = varName.isNotBlank(),
             onClick = {
-              if (varName.isNotBlank()) {
+              val clean = varName.trim()
+              if (clean.isNotBlank()) {
                 haptics.confirm()
-                onSaveVariable(varName, varType, varValue)
+                onSaveVariable(clean, varType, varValue)
+                statusNote = "Saved variable \"$clean\"."
                 varName = ""
                 varValue = ""
               }
@@ -516,15 +542,19 @@ fun StopWatchesSheet(
   onDismiss: () -> Unit,
 ) {
   val haptics = LocalHapticEngine.current
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var newName by remember { mutableStateOf("") }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
+    sheetState = sheetState,
     containerColor = MaterialTheme.colorScheme.background,
   ) {
     Column(
       modifier =
         Modifier.fillMaxWidth()
+          .imePadding()
+          .navigationBarsPadding()
           .verticalScroll(rememberScrollState())
           .padding(horizontal = 20.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -627,6 +657,24 @@ fun StopWatchesSheet(
       }
 
       Spacer(Modifier.height(16.dp))
+    }
+  }
+}
+
+@Composable
+internal fun SheetInlineStatusBanner(message: String?) {
+  if (!message.isNullOrBlank()) {
+    Surface(
+      shape = RoundedCornerShape(14.dp),
+      color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+    ) {
+      Text(
+        text = message,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onPrimaryContainer,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+      )
     }
   }
 }

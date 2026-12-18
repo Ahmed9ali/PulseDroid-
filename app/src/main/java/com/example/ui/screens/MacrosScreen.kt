@@ -142,20 +142,21 @@ fun MacrosScreen(
                 if (isAccessibilityActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
                 else MaterialTheme.colorScheme.error.copy(alpha = 0.45f),
               ),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
             modifier = Modifier.padding(end = 8.dp).testTag("appbar_accessibility_button"),
           ) {
             Icon(
               imageVector = Icons.Filled.AccessibilityNew,
               contentDescription =
                 if (isAccessibilityActive) "Accessibility On" else "Accessibility Off",
-              modifier = Modifier.size(18.dp),
+              modifier = Modifier.size(16.dp),
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(5.dp))
             Text(
               text = if (isAccessibilityActive) "Accessibility On" else "Accessibility Off",
-              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
               maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         },
@@ -177,7 +178,7 @@ fun MacrosScreen(
   ) { innerPadding ->
     LazyColumn(
       modifier = Modifier.fillMaxSize().padding(innerPadding),
-      contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 128.dp),
+      contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 104.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
 
@@ -448,29 +449,30 @@ private fun FeatureDashboardCard(
     tonalElevation = 1.dp,
   ) {
     Column(
-      modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 8.dp),
+      modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 6.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.Center,
     ) {
       Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.primaryContainer,
-        modifier = Modifier.size(34.dp),
+        modifier = Modifier.size(30.dp),
       ) {
         Icon(
           imageVector = spec.icon,
           contentDescription = spec.tool.label,
           tint = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.padding(7.dp),
+          modifier = Modifier.padding(6.dp),
         )
       }
-      Spacer(Modifier.height(6.dp))
+      Spacer(Modifier.height(5.dp))
       Text(
         text = spec.tool.label,
         style =
           MaterialTheme.typography.labelMedium.copy(
             fontWeight = FontWeight.SemiBold,
-            lineHeight = 14.sp,
+            fontSize = 11.5.sp,
+            lineHeight = 13.sp,
           ),
         color = MaterialTheme.colorScheme.onSurface,
         textAlign = TextAlign.Center,
@@ -480,7 +482,7 @@ private fun FeatureDashboardCard(
       Spacer(Modifier.height(2.dp))
       Text(
         text = spec.subtitle,
-        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 11.sp),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
         maxLines = 1,

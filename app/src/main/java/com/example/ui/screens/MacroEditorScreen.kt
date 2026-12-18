@@ -13,13 +13,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -384,6 +387,7 @@ fun MacroEditorScreen(
       when (activeSheet) {
         PickerSection.TRIGGER -> {
           LazyColumn(
+            modifier = Modifier.navigationBarsPadding(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
@@ -413,6 +417,7 @@ fun MacroEditorScreen(
         }
         PickerSection.ACTION -> {
           LazyColumn(
+            modifier = Modifier.navigationBarsPadding(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
@@ -442,6 +447,7 @@ fun MacroEditorScreen(
         }
         PickerSection.CONSTRAINT -> {
           LazyColumn(
+            modifier = Modifier.navigationBarsPadding(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
@@ -822,19 +828,39 @@ private fun ActionConfigDialog(
   val haptics = LocalHapticEngine.current
   var sliderVal by remember { mutableFloatStateOf(65f) }
   var boolOption by remember { mutableStateOf(true) }
-  var textA by remember { mutableStateOf("") }
-  var textB by remember { mutableStateOf("") }
-  var xStr by remember { mutableStateOf("540") }
-  var yStr by remember { mutableStateOf("1150") }
-  var endXStr by remember { mutableStateOf("540") }
-  var endYStr by remember { mutableStateOf("550") }
   var selectedScript by remember { mutableStateOf(availableScripts.firstOrNull()) }
+  var textA by remember(type) {
+    mutableStateOf(
+      when (type) {
+        ActionType.SET_VOLUME -> "MEDIA"
+        ActionType.RUN_CUSTOM_SCRIPT -> availableScripts.firstOrNull()?.code.orEmpty()
+        else -> ""
+      }
+    )
+  }
+  var textB by remember(type) { mutableStateOf("") }
+  var xStr by remember(type) { mutableStateOf("540") }
+  var yStr by remember(type) { mutableStateOf("1150") }
+  var endXStr by remember(type) { mutableStateOf("540") }
+  var endYStr by remember(type) { mutableStateOf("550") }
+
+  val isInputValid =
+    when (type) {
+      ActionType.CLICK_NODE_BY_TEXT,
+      ActionType.INPUT_TEXT,
+      ActionType.LAUNCH_APP,
+      ActionType.RUN_CUSTOM_SCRIPT -> textA.isNotBlank()
+      else -> true
+    }
 
   AlertDialog(
     onDismissRequest = onDismiss,
     title = { Text(type.title) },
     text = {
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
         Text(type.subtitle, style = MaterialTheme.typography.bodySmall)
         when (type) {
           ActionType.SET_BRIGHTNESS, ActionType.SET_VOLUME -> {
@@ -849,9 +875,10 @@ private fun ActionConfigDialog(
             )
             if (type == ActionType.SET_VOLUME) {
               OutlinedTextField(
-                value = textA.ifBlank { "MEDIA" },
+                value = textA,
                 onValueChange = { textA = it },
                 label = { Text("Stream (MEDIA, RING, ALARM)") },
+                placeholder = { Text("MEDIA") },
                 singleLine = true,
               )
             }
@@ -1014,7 +1041,7 @@ private fun ActionConfigDialog(
               }
             }
             OutlinedTextField(
-              value = textA.ifBlank { selectedScript?.code.orEmpty() },
+              value = textA,
               onValueChange = { textA = it },
               label = { Text("PulseScript Code") },
               minLines = 3,
@@ -1027,6 +1054,7 @@ private fun ActionConfigDialog(
     },
     confirmButton = {
       Button(
+        enabled = isInputValid,
         onClick = {
           val id = UUID.randomUUID().toString()
           val action =
@@ -1142,7 +1170,7 @@ private fun ActionConfigDialog(
                   mapOf("url" to textA.ifBlank { "https://httpbin.org/uuid" }),
                 )
               ActionType.RUN_CUSTOM_SCRIPT -> {
-                val code = textA.ifBlank { selectedScript?.code.orEmpty() }
+                val code = textA.trim()
                 val sName = selectedScript?.name ?: "Inline Script"
                 MacroAction(
                   id,

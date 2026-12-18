@@ -253,6 +253,8 @@ class SystemActionExecutor(private val context: Context) {
             partialWarning = true,
             message = "Auto-type skipped: Enable PulseMacro Accessibility Service",
           )
+        } else if (text.isBlank()) {
+          ActionOutcome(executed = false, message = "Auto-type text is empty")
         } else {
           val ok = withContext(Dispatchers.Main) { service.inputTextIntoFocusedNode(text) }
           ActionOutcome(
@@ -273,7 +275,10 @@ class SystemActionExecutor(private val context: Context) {
       }
       ActionType.SHOW_NOTIFICATION -> {
         val title = action.params["title"].orEmpty().ifBlank { "PulseMacro Alert" }
-        val body = action.params["body"].orEmpty().ifBlank { "Automation action completed." }
+        val body =
+          action.params["body"]?.takeIf { it.isNotBlank() }
+            ?: action.params["message"]?.takeIf { it.isNotBlank() }
+            ?: "Automation action completed."
         showNotification(title, body)
       }
       ActionType.HAPTIC_VIBRATE -> {
