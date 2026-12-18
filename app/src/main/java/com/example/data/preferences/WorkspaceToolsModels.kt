@@ -1,7 +1,12 @@
 package com.example.data.preferences
 
 import com.example.domain.model.ActionType
+import com.example.domain.model.ConstraintType
 import com.example.domain.model.MacroAction
+import com.example.domain.model.MacroCategory
+import com.example.domain.model.MacroConstraint
+import com.example.domain.model.MacroTrigger
+import com.example.domain.model.TriggerType
 import java.util.UUID
 import kotlinx.serialization.Serializable
 
@@ -19,6 +24,7 @@ enum class DashboardTool(val label: String, val testTag: String) {
   REMOTE_CONTROL("Remote control", "tool_card_remote_control"),
   WIDGETS("Widgets", "tool_card_widgets"),
   SHARED_SCENES("Shared scenes", "tool_card_shared_scenes"),
+  LOGS("Logs", "tool_card_logs"),
 }
 
 @Serializable
@@ -144,6 +150,27 @@ data class SharedSceneItem(
 )
 
 @Serializable
+data class MacroTemplateItem(
+  val id: String = UUID.randomUUID().toString(),
+  val title: String,
+  val description: String,
+  val author: String,
+  val authorBadge: String = "Community",
+  val authorScore: Int = 100,
+  val category: MacroCategory = MacroCategory.SYSTEM,
+  val rating: Float = 4.7f,
+  val ratingCount: Int = 24,
+  val userRated: Int = 0,
+  val downloads: Int = 180,
+  val createdAtMs: Long = System.currentTimeMillis(),
+  val triggers: List<MacroTrigger> = emptyList(),
+  val constraints: List<MacroConstraint> = emptyList(),
+  val actions: List<MacroAction> = emptyList(),
+  val isUsed: Boolean = false,
+  val isUserUploaded: Boolean = false,
+)
+
+@Serializable
 data class WorkspaceToolsState(
   val initialized: Boolean = false,
   val actionBlocks: List<ActionBlockItem> = emptyList(),
@@ -156,6 +183,7 @@ data class WorkspaceToolsState(
   val remoteControl: RemoteControlConfig = defaultRemoteControlConfig(),
   val widgetTiles: List<HomeWidgetTileItem> = defaultWidgetTiles(),
   val sharedScenes: List<SharedSceneItem> = defaultSharedScenes(),
+  val templates: List<MacroTemplateItem> = defaultMacroTemplates(),
 )
 
 internal fun defaultNotificationBarConfig(): NotificationBarConfig =
@@ -452,4 +480,370 @@ internal fun defaultSeedWorkspaceState(): WorkspaceToolsState =
     remoteControl = defaultRemoteControlConfig(),
     widgetTiles = defaultWidgetTiles(),
     sharedScenes = defaultSharedScenes(),
+    templates = defaultMacroTemplates(),
   )
+
+internal fun defaultMacroTemplates(): List<MacroTemplateItem> {
+  val baseTime = 1_765_000_000_000L
+  return listOf(
+    MacroTemplateItem(
+      id = "tpl_battery_guardian",
+      title = "Smart Battery Guardian",
+      description = "Dims display to 25% and notifies you when battery drops below 20% while unplugged.",
+      author = "@battery_lab",
+      authorBadge = "Top Creator",
+      authorScore = 980,
+      category = MacroCategory.BATTERY,
+      rating = 4.9f,
+      ratingCount = 312,
+      downloads = 4280,
+      createdAtMs = baseTime - 3_600_000L * 18,
+      triggers =
+        listOf(
+          MacroTrigger(
+            id = "tpl_tr_1",
+            type = TriggerType.BATTERY_LEVEL,
+            label = "Battery ≤ 20%",
+            summary = "Below 20%",
+            params = mapOf("threshold" to "20", "direction" to "below"),
+          )
+        ),
+      constraints =
+        listOf(
+          MacroConstraint(
+            id = "tpl_cn_1",
+            type = ConstraintType.SCREEN_IS_ON,
+            label = "Screen Is On",
+            summary = "Awake only",
+          )
+        ),
+      actions =
+        listOf(
+          MacroAction(
+            id = "tpl_ac_1",
+            type = ActionType.SET_BRIGHTNESS,
+            label = "Brightness 25%",
+            summary = "25%",
+            params = mapOf("percent" to "25"),
+          ),
+          MacroAction(
+            id = "tpl_ac_2",
+            type = ActionType.SHOW_NOTIFICATION,
+            label = "Low Power Alert",
+            summary = "Eco profile applied",
+            params = mapOf("title" to "Smart Battery Guardian", "message" to "Brightness lowered to 25% to save power."),
+          ),
+        ),
+    ),
+    MacroTemplateItem(
+      id = "tpl_deep_focus",
+      title = "Deep Focus Desk",
+      description = "Enables Do Not Disturb, dims display to 35%, and vibrates gently for uninterrupted focus.",
+      author = "@studio_ops",
+      authorBadge = "Top Creator",
+      authorScore = 940,
+      category = MacroCategory.PRODUCTIVITY,
+      rating = 4.8f,
+      ratingCount = 245,
+      downloads = 3650,
+      createdAtMs = baseTime - 3_600_000L * 4,
+      triggers =
+        listOf(
+          MacroTrigger(
+            id = "tpl_tr_2",
+            type = TriggerType.MANUAL_QUICK,
+            label = "Quick Focus Toggle",
+            summary = "Manual / Tile",
+          )
+        ),
+      constraints =
+        listOf(
+          MacroConstraint(
+            id = "tpl_cn_2",
+            type = ConstraintType.WEEKDAY_ONLY,
+            label = "Weekdays Only",
+            summary = "Mon–Fri",
+          )
+        ),
+      actions =
+        listOf(
+          MacroAction(
+            id = "tpl_ac_3",
+            type = ActionType.SET_DND_MODE,
+            label = "Do Not Disturb On",
+            summary = "Priority only",
+            params = mapOf("enabled" to "true"),
+          ),
+          MacroAction(
+            id = "tpl_ac_4",
+            type = ActionType.SET_BRIGHTNESS,
+            label = "Brightness 35%",
+            summary = "35%",
+            params = mapOf("percent" to "35"),
+          ),
+          MacroAction(
+            id = "tpl_ac_5",
+            type = ActionType.HAPTIC_VIBRATE,
+            label = "Pulse 60ms",
+            summary = "60ms",
+            params = mapOf("durationMs" to "60"),
+          ),
+        ),
+    ),
+    MacroTemplateItem(
+      id = "tpl_shake_torch",
+      title = "Shake to Toggle Torch",
+      description = "Quickly shake your device to toggle the flashlight with crisp tactile feedback.",
+      author = "@alex_automates",
+      authorBadge = "Top Creator",
+      authorScore = 1050,
+      category = MacroCategory.SYSTEM,
+      rating = 4.9f,
+      ratingCount = 418,
+      downloads = 5920,
+      createdAtMs = baseTime - 3_600_000L * 48,
+      triggers =
+        listOf(
+          MacroTrigger(
+            id = "tpl_tr_3",
+            type = TriggerType.SHAKE_DEVICE,
+            label = "Shake Device",
+            summary = "Accelerometer gesture",
+          )
+        ),
+      constraints =
+        listOf(
+          MacroConstraint(
+            id = "tpl_cn_3",
+            type = ConstraintType.BATTERY_ABOVE,
+            label = "Battery > 10%",
+            summary = "Above 10%",
+            params = mapOf("percent" to "10"),
+          )
+        ),
+      actions =
+        listOf(
+          MacroAction(
+            id = "tpl_ac_6",
+            type = ActionType.TOGGLE_FLASHLIGHT,
+            label = "Toggle Flashlight",
+            summary = "Toggle torch",
+            params = mapOf("mode" to "toggle"),
+          ),
+          MacroAction(
+            id = "tpl_ac_7",
+            type = ActionType.HAPTIC_VIBRATE,
+            label = "Confirm Pulse",
+            summary = "75ms",
+            params = mapOf("durationMs" to "75"),
+          ),
+        ),
+    ),
+    MacroTemplateItem(
+      id = "tpl_bedtime_guard",
+      title = "Night Bedtime Guard",
+      description = "Automatically dims brightness to 12%, silences interruptions, and lowers ring volume at night.",
+      author = "@sleep_lab",
+      authorBadge = "Verified",
+      authorScore = 820,
+      category = MacroCategory.SYSTEM,
+      rating = 4.7f,
+      ratingCount = 164,
+      downloads = 2190,
+      createdAtMs = baseTime - 3_600_000L * 2,
+      triggers =
+        listOf(
+          MacroTrigger(
+            id = "tpl_tr_4",
+            type = TriggerType.TIME_INTERVAL,
+            label = "Every 60 min",
+            summary = "Night check",
+            params = mapOf("minutes" to "60"),
+          )
+        ),
+      constraints =
+        listOf(
+          MacroConstraint(
+            id = "tpl_cn_4",
+            type = ConstraintType.TIME_WINDOW,
+            label = "22:00 – 06:30",
+            summary = "Night hours",
+            params = mapOf("startHour" to "22", "endHour" to "6"),
+          )
+        ),
+      actions =
+        listOf(
+          MacroAction(
+            id = "tpl_ac_8",
+            type = ActionType.SET_BRIGHTNESS,
+            label = "Brightness 12%",
+            summary = "12%",
+            params = mapOf("percent" to "12"),
+          ),
+          MacroAction(
+            id = "tpl_ac_9",
+            type = ActionType.SET_DND_MODE,
+            label = "Do Not Disturb On",
+            summary = "Silent",
+            params = mapOf("enabled" to "true"),
+          ),
+        ),
+    ),
+    MacroTemplateItem(
+      id = "tpl_charger_boost",
+      title = "Desk Charger Boost",
+      description = "Raises brightness to 80% and enables auto-rotate whenever fast charging starts.",
+      author = "@pulse_community",
+      authorBadge = "Verified",
+      authorScore = 870,
+      category = MacroCategory.BATTERY,
+      rating = 4.6f,
+      ratingCount = 129,
+      downloads = 1780,
+      createdAtMs = baseTime - 3_600_000L * 9,
+      triggers =
+        listOf(
+          MacroTrigger(
+            id = "tpl_tr_5",
+            type = TriggerType.CHARGING_STATE,
+            label = "Charger Connected",
+            summary = "On plug-in",
+            params = mapOf("state" to "connected"),
+          )
+        ),
+      actions =
+        listOf(
+          MacroAction(
+            id = "tpl_ac_10",
+            type = ActionType.SET_BRIGHTNESS,
+            label = "Brightness 80%",
+            summary = "80%",
+            params = mapOf("percent" to "80"),
+          ),
+          MacroAction(
+            id = "tpl_ac_11",
+            type = ActionType.SET_AUTO_ROTATE,
+            label = "Auto-Rotate On",
+            summary = "Enabled",
+            params = mapOf("enabled" to "true"),
+          ),
+        ),
+    ),
+    MacroTemplateItem(
+      id = "tpl_headset_commute",
+      title = "Headset Commute Audio",
+      description = "Sets media volume to 70% and posts a travel status notification when headphones connect.",
+      author = "@audio_flow",
+      authorBadge = "Community",
+      authorScore = 690,
+      category = MacroCategory.PRODUCTIVITY,
+      rating = 4.5f,
+      ratingCount = 98,
+      downloads = 1410,
+      createdAtMs = baseTime - 3_600_000L * 1,
+      triggers =
+        listOf(
+          MacroTrigger(
+            id = "tpl_tr_6",
+            type = TriggerType.HEADSET_PLUG,
+            label = "Headset Connected",
+            summary = "Wired / BT audio",
+            params = mapOf("state" to "connected"),
+          )
+        ),
+      actions =
+        listOf(
+          MacroAction(
+            id = "tpl_ac_12",
+            type = ActionType.SET_VOLUME,
+            label = "Media Volume 70%",
+            summary = "Media 70%",
+            params = mapOf("stream" to "media", "percent" to "70"),
+          ),
+          MacroAction(
+            id = "tpl_ac_13",
+            type = ActionType.SHOW_NOTIFICATION,
+            label = "Audio Ready",
+            summary = "Volume 70%",
+            params = mapOf("title" to "Commute Audio", "message" to "Headset volume balanced at 70%."),
+          ),
+        ),
+    ),
+    MacroTemplateItem(
+      id = "tpl_ui_autoscroll",
+      title = "Hands-Free Gesture Tapper",
+      description = "Accessibility gesture macro that performs a gentle tap and swipe with haptic pulse.",
+      author = "@alex_automates",
+      authorBadge = "Top Creator",
+      authorScore = 1050,
+      category = MacroCategory.UI_GESTURE,
+      rating = 4.7f,
+      ratingCount = 142,
+      downloads = 2050,
+      createdAtMs = baseTime - 3_600_000L * 6,
+      triggers =
+        listOf(
+          MacroTrigger(
+            id = "tpl_tr_7",
+            type = TriggerType.MANUAL_QUICK,
+            label = "Quick Gesture Run",
+            summary = "One-tap gesture",
+          )
+        ),
+      actions =
+        listOf(
+          MacroAction(
+            id = "tpl_ac_14",
+            type = ActionType.SCREEN_SWIPE,
+            label = "Smooth Scroll Swipe",
+            summary = "(540,1450) → (540,650)",
+            params = mapOf("startX" to "540", "startY" to "1450", "endX" to "540", "endY" to "650", "durationMs" to "320"),
+          ),
+          MacroAction(
+            id = "tpl_ac_15",
+            type = ActionType.HAPTIC_VIBRATE,
+            label = "Haptic Tick",
+            summary = "45ms",
+            params = mapOf("durationMs" to "45"),
+          ),
+        ),
+    ),
+    MacroTemplateItem(
+      id = "tpl_script_telemetry",
+      title = "Battery Telemetry Script",
+      description = "Runs a PulseScript snippet to read live battery % and log a formatted health alert.",
+      author = "@script_smith",
+      authorBadge = "Top Creator",
+      authorScore = 910,
+      category = MacroCategory.SCRIPTS,
+      rating = 4.8f,
+      ratingCount = 176,
+      downloads = 2540,
+      createdAtMs = baseTime - 3_600_000L * 12,
+      triggers =
+        listOf(
+          MacroTrigger(
+            id = "tpl_tr_8",
+            type = TriggerType.WIFI_STATE,
+            label = "Wi-Fi Connected",
+            summary = "Network online",
+            params = mapOf("state" to "connected"),
+          )
+        ),
+      actions =
+        listOf(
+          MacroAction(
+            id = "tpl_ac_16",
+            type = ActionType.RUN_CUSTOM_SCRIPT,
+            label = "Log Battery Health",
+            summary = "PulseScript check",
+            params =
+              mapOf(
+                "code" to "let level = battery()\nlog(\"Battery status: \" + level + \"%\")\nvibrate(50)"
+              ),
+          )
+        ),
+    ),
+  )
+}
+

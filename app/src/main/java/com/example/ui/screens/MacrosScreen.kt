@@ -27,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AccessibilityNew
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CellTower
@@ -36,6 +35,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.ImportExport
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -50,7 +50,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -100,12 +99,12 @@ fun MacrosScreen(
   runningMacro: RunningMacroBanner?,
   workspaceTools: WorkspaceToolsState,
   stopwatchNowMs: Long,
+  logsCount: Int,
   isRecordingActions: Boolean,
   recordedStepsCount: Int,
   onToggleMacro: (Macro, Boolean) -> Unit,
   onRunMacro: (Macro) -> Unit,
   onEditMacro: (Long) -> Unit,
-  onCreateMacro: () -> Unit,
   onDuplicateMacro: (Macro) -> Unit,
   onDeleteMacro: (Long) -> Unit,
   onToggleEngineService: (Boolean) -> Unit,
@@ -165,23 +164,10 @@ fun MacrosScreen(
         },
       )
     },
-    floatingActionButton = {
-      ExtendedFloatingActionButton(
-        onClick = {
-          haptics.confirm()
-          onCreateMacro()
-        },
-        icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-        text = { Text("New Macro") },
-        containerColor = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
-        modifier = Modifier.testTag("new_macro_fab"),
-      )
-    },
   ) { innerPadding ->
     LazyColumn(
       modifier = Modifier.fillMaxSize().padding(innerPadding),
-      contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 104.dp),
+      contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
 
@@ -202,6 +188,7 @@ fun MacrosScreen(
       item(key = "feature_cards_grid") {
         FeatureDashboardGrid(
           macroCount = macros.size,
+          logsCount = logsCount,
           workspaceTools = workspaceTools,
           stopwatchNowMs = stopwatchNowMs,
           isRecordingActions = isRecordingActions,
@@ -334,6 +321,7 @@ private data class FeatureCardSpec(
 @Composable
 private fun FeatureDashboardGrid(
   macroCount: Int,
+  logsCount: Int,
   workspaceTools: WorkspaceToolsState,
   stopwatchNowMs: Long,
   isRecordingActions: Boolean,
@@ -421,6 +409,11 @@ private fun FeatureDashboardGrid(
         tool = DashboardTool.SHARED_SCENES,
         icon = Icons.Filled.Public,
         subtitle = "${workspaceTools.sharedScenes.size} scenes",
+      ),
+      FeatureCardSpec(
+        tool = DashboardTool.LOGS,
+        icon = Icons.Filled.History,
+        subtitle = if (logsCount == 1) "1 entry" else "$logsCount entries",
       ),
     )
 

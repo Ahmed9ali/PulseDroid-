@@ -10,6 +10,7 @@ import com.example.data.preferences.ActionBlockItem
 import com.example.data.preferences.DashboardTool
 import com.example.data.preferences.GlobalVarType
 import com.example.data.preferences.HomeWidgetTileItem
+import com.example.data.preferences.MacroTemplateItem
 import com.example.data.preferences.PremiumPackage
 import com.example.data.preferences.RemoteCommandItem
 import com.example.data.preferences.SharedSceneItem
@@ -886,6 +887,66 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
       )
       _snackbarMessage.value = "Published '${macro.name}' to Shared Scenes"
     }
+  }
+
+  fun useTemplate(template: MacroTemplateItem, onInstalled: ((Long) -> Unit)? = null) {
+    viewModelScope.launch {
+      val macro =
+        Macro(
+          name = template.title,
+          description = "${template.description} (${template.author})",
+          category =
+            if (template.category == MacroCategory.ALL) MacroCategory.SYSTEM else template.category,
+          isEnabled = true,
+          triggers =
+            template.triggers.map {
+              it.copy(id = UUID.randomUUID().toString())
+            },
+          constraints =
+            template.constraints.map {
+              it.copy(id = UUID.randomUUID().toString())
+            },
+          actions =
+            template.actions.map {
+              it.copy(id = UUID.randomUUID().toString())
+            },
+        )
+      val savedId = repository.saveMacro(macro)
+      toolsRepo.markTemplateUsed(template.id)
+      _snackbarMessage.value = "Added '${template.title}' to Macros"
+      onInstalled?.invoke(savedId)
+    }
+  }
+
+  fun uploadMacroTemplate(
+    macro: Macro,
+    title: String,
+    description: String,
+    category: MacroCategory,
+    authorName: String,
+  ) {
+    viewModelScope.launch {
+      toolsRepo.uploadMacroAsTemplate(
+        macro = macro,
+        title = title,
+        description = description,
+        category = category,
+        authorName = authorName,
+      )
+      val displayTitle = title.trim().ifBlank { macro.name }
+      _snackbarMessage.value = "Uploaded '$displayTitle' to Templates"
+    }
+  }
+
+  fun rateTemplate(templateId: String, stars: Int) {
+    viewModelScope.launch {
+      toolsRepo.rateTemplate(templateId, stars)
+      _snackbarMessage.value = "Rated template $stars★"
+    }
+  }
+
+  fun refreshTemplates() {
+    _snackbarMessage.value = "Templates up to date"
   }
 
   fun consumeSnackbar() {

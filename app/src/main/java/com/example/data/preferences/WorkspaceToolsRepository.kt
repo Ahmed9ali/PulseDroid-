@@ -6,7 +6,9 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.domain.model.Macro
 import com.example.domain.model.MacroAction
+import com.example.domain.model.MacroCategory
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
@@ -373,6 +375,79 @@ class WorkspaceToolsRepository(private val context: Context) {
           isInstalled = true,
         )
       state.copy(sharedScenes = listOf(scene) + state.sharedScenes)
+    }
+  }
+
+  suspend fun uploadMacroAsTemplate(
+    macro: Macro,
+    title: String,
+    description: String,
+    category: MacroCategory,
+    authorName: String,
+  ) {
+    val cleanAuthor =
+      authorName.trim().let { raw ->
+        when {
+          raw.isBlank() -> "@you"
+          raw.startsWith("@") -> raw
+          else -> "@$raw"
+        }
+      }
+    updateState { state ->
+      val item =
+        MacroTemplateItem(
+          title = title.trim().ifBlank { macro.name },
+          description = description.trim().ifBlank { macro.description },
+          author = cleanAuthor,
+          authorBadge = "You",
+          authorScore = 750,
+          category = if (category == MacroCategory.ALL) MacroCategory.SYSTEM else category,
+          rating = 5.0f,
+          ratingCount = 1,
+          userRated = 5,
+          downloads = 1,
+          createdAtMs = System.currentTimeMillis(),
+          triggers = macro.triggers,
+          constraints = macro.constraints,
+          actions = macro.actions,
+          isUsed = false,
+          isUserUploaded = true,
+        )
+      state.copy(templates = listOf(item) + state.templates)
+    }
+  }
+
+  suspend fun markTemplateUsed(templateId: String) {
+    updateState { state ->
+      state.copy(
+        templates =
+          state.templates.map { tpl ->
+            if (tpl.id == templateId) tpl.copy(downloads = tpl.downloads + 1, isUsed = true)
+            else tpl
+          }
+      )
+    }
+  }
+
+  suspend fun rateTemplate(templateId: String, stars: Int) {
+    val clamped = stars.coerceIn(1, 5)
+    updateState { state ->
+      state.copy(
+        templates =
+          state.templates.map { tpl ->
+            if (tpl.id != templateId) {
+              tpl
+            } else {
+              val oldTotal = tpl.rating * tpl.ratingCount
+              val nextCount = if (tpl.userRated > 0) tpl.ratingCount else tpl.ratingCount + 1
+              val adjustedSum =
+                if (tpl.userRated > 0) (oldTotal - tpl.userRated + clamped)
+                else (oldTotal + clamped)
+              val nextAvg = (adjustedSum / nextCount.coerceAtLeast(1)).coerceIn(1f, 5f)
+              tpl.copy(rating = nextAvg, ratingCount = nextCount, userRated = clamped)
+            }
+          }
+      )
     }
   }
 }

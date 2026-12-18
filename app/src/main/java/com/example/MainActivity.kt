@@ -34,13 +34,13 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -111,6 +111,7 @@ import com.example.ui.screens.MacroLibraryScreen
 import com.example.ui.screens.MacrosScreen
 import com.example.ui.screens.ScriptsScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.TemplatesScreen
 import com.example.ui.theme.PulseMacroTheme
 import com.example.ui.viewmodel.PulseMacroViewModel
 import java.util.UUID
@@ -126,6 +127,8 @@ sealed interface PulseRoute {
   @Serializable data object Scripts : PulseRoute
 
   @Serializable data object Logs : PulseRoute
+
+  @Serializable data object Templates : PulseRoute
 
   @Serializable data object Settings : PulseRoute
 
@@ -154,7 +157,13 @@ private val TOP_TABS =
       Icons.Outlined.Bolt,
       "nav_macro_library",
     ),
-    TopTab(PulseRoute.Logs, "Logs", Icons.Filled.History, Icons.Outlined.History, "nav_logs"),
+    TopTab(
+      PulseRoute.Templates,
+      "Templates",
+      Icons.Filled.Style,
+      Icons.Outlined.Style,
+      "nav_templates",
+    ),
     TopTab(
       PulseRoute.Settings,
       "Settings",
@@ -249,7 +258,7 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
         currentDestination?.let { dest ->
           dest.hasRoute<PulseRoute.Macros>() ||
             dest.hasRoute<PulseRoute.MacroLibrary>() ||
-            dest.hasRoute<PulseRoute.Logs>() ||
+            dest.hasRoute<PulseRoute.Templates>() ||
             dest.hasRoute<PulseRoute.Settings>()
         } ?: true
 
@@ -264,11 +273,7 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
               modifier =
                 Modifier.padding(
                   bottom =
-                    if (
-                      currentDestination?.hasRoute<PulseRoute.Macros>() == true ||
-                        currentDestination?.hasRoute<PulseRoute.MacroLibrary>() == true
-                    )
-                      84.dp
+                    if (currentDestination?.hasRoute<PulseRoute.MacroLibrary>() == true) 84.dp
                     else 0.dp
                 ),
             )
@@ -397,12 +402,12 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                   runningMacro = runningMacro,
                   workspaceTools = workspaceTools,
                   stopwatchNowMs = stopwatchNowMs,
+                  logsCount = logs.size,
                   isRecordingActions = isRecordingActions,
                   recordedStepsCount = recordedSteps.size,
                   onToggleMacro = viewModel::toggleMacro,
                   onRunMacro = viewModel::runMacroNow,
                   onEditMacro = { id -> navController.navigate(PulseRoute.MacroEditor(id)) },
-                  onCreateMacro = openCreateMacro,
                   onDuplicateMacro = viewModel::duplicateMacro,
                   onDeleteMacro = viewModel::deleteMacro,
                   onToggleEngineService = viewModel::setBackgroundEngineEnabled,
@@ -418,6 +423,7 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                     when (tool) {
                       DashboardTool.ADD_MACRO -> openCreateMacro()
                       DashboardTool.ACTION_RECORDER -> navController.navigate(PulseRoute.Recorder)
+                      DashboardTool.LOGS -> navController.navigate(PulseRoute.Logs)
                       else -> viewModel.openToolSheet(tool)
                     }
                   },
@@ -498,8 +504,39 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                 )
               }
 
+              composable<PulseRoute.Templates> {
+                TemplatesScreen(
+                  templates = workspaceTools.templates,
+                  userMacros = allMacros,
+                  accountDisplayName = accountProfile.fullName,
+                  onUseTemplate = { template ->
+                    if (accountProfile.isTrialExpired(nowMs)) {
+                      viewModel.openAccountSheet()
+                    } else {
+                      viewModel.useTemplate(template)
+                    }
+                  },
+                  onCustomizeTemplate = { template ->
+                    if (accountProfile.isTrialExpired(nowMs)) {
+                      viewModel.openAccountSheet()
+                    } else {
+                      viewModel.useTemplate(template) { newId ->
+                        navController.navigate(PulseRoute.MacroEditor(newId))
+                      }
+                    }
+                  },
+                  onRateTemplate = viewModel::rateTemplate,
+                  onUploadTemplate = viewModel::uploadMacroTemplate,
+                  onRefreshTemplates = viewModel::refreshTemplates,
+                )
+              }
+
               composable<PulseRoute.Logs> {
-                LogsScreen(logs = logs, onClearLogs = viewModel::clearLogs)
+                LogsScreen(
+                  logs = logs,
+                  onClearLogs = viewModel::clearLogs,
+                  onBack = { navController.popBackStack() },
+                )
               }
 
               composable<PulseRoute.Settings> {
@@ -784,6 +821,7 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
           }
           DashboardTool.ADD_MACRO,
           DashboardTool.ACTION_RECORDER,
+          DashboardTool.LOGS,
           null -> Unit
         }
       }
