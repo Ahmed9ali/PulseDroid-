@@ -22,14 +22,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -88,7 +86,7 @@ fun DefaultDataScreen(
     containerColor = MaterialTheme.colorScheme.background,
     topBar = {
       PulseTopAppBar(
-        title = profile?.name ?: "Default Data",
+        title = profile?.name ?: "Generate Data",
         scrollBehavior = scrollBehavior,
         navigationIcon = {
           IconButton(
@@ -99,26 +97,6 @@ fun DefaultDataScreen(
             modifier = Modifier.testTag("default_data_back_button"),
           ) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-          }
-        },
-        actions = {
-          FilledTonalButton(
-            onClick = {
-              haptics.confirm()
-              onGenerateAll()
-            },
-            enabled = profile != null,
-            shape = RoundedCornerShape(999.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            modifier = Modifier.padding(end = 8.dp).testTag("default_data_generate_button"),
-          ) {
-            Icon(
-              imageVector = Icons.Filled.AutoAwesome,
-              contentDescription = null,
-              modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text("Generate", maxLines = 1, overflow = TextOverflow.Ellipsis)
           }
         },
       )
@@ -168,7 +146,7 @@ fun DefaultDataScreen(
               modifier = Modifier.size(54.dp),
             ) {
               Icon(
-                imageVector = Icons.Filled.Badge,
+                imageVector = Icons.Filled.AutoAwesome,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(13.dp),
@@ -181,7 +159,7 @@ fun DefaultDataScreen(
             )
             Text(
               text =
-                "Tap Generate in the top-right to auto-fill email, password, address, phone number, country code, OTP, and more in 1 click.",
+                "Tap Generate All Data below to auto-fill name, date of birth, email, password, address, phone number, country code, OTP, and more in 1 click.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               textAlign = TextAlign.Center,

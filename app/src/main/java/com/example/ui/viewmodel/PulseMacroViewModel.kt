@@ -48,6 +48,11 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 @Serializable
 data class PulseMacroBackup(
@@ -977,6 +982,143 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
       _snackbarMessage.value = "Generated all profile fields"
     }
   }
+
+  fun generateDataProfileNow(onCreated: (DefaultDataProfile) -> Unit) {
+    viewModelScope.launch {
+      val nextIndex = workspaceTools.value.defaultDataProfiles.size + 1
+      val created = toolsRepo.createGeneratedDataProfileNow("Generated Profile $nextIndex")
+      _snackbarMessage.value = "Generated ${created.fields.size} profile fields"
+      onCreated(created)
+    }
+  }
+
+  fun importUploadedFile(
+    fileName: String,
+    rawText: String,
+    onCreated: (workspaceId: String, groupId: String) -> Unit,
+  ) {
+    viewModelScope.launch {
+      val trimmed = rawText.trim()
+      if (trimmed.isBlank()) {
+        _snackbarMessage.value = "Uploaded file is empty"
+        return@launch
+      }
+      val backupPayload =
+        runCatching { backupJson.decodeFromString<MyDataBackupPayload>(trimmed) }.getOrNull()
+      if (
+        backupPayload != null &&
+          (backupPayload.defaultDataProfiles.isNotEmpty() ||
+            backupPayload.groupDataWorkspaces.isNotEmpty())
+      ) {
+        toolsRepo.importMyDataPayload(backupPayload)
+        _snackbarMessage.value =
+          "Imported ${backupPayload.defaultDataProfiles.size} generated & ${backupPayload.groupDataWorkspaces.size} file group(s)"
+        return@launch
+      }
+
+      val parsed = parseUploadedFileEntries(trimmed)
+      if (parsed.isEmpty()) {
+        _snackbarMessage.value = "No entries found in uploaded file"
+        return@launch
+      }
+      val cleanName = fileName.trim().ifBlank { "Uploaded File" }
+      val (wsId, groupId) = toolsRepo.createUploadedFileGroup(cleanName, parsed)
+      _snackbarMessage.value =
+        if (parsed.size == 1) "Uploaded '$cleanName' (1 entry)"
+        else "Uploaded '$cleanName' (${parsed.size} entries)"
+      onCreated(wsId, groupId)
+    }
+  }
+
+  private fun parseUploadedFileEntries(raw: String): List<Pair<String, String>> {
+    val jsonParsed =
+      runCatching {
+        val element = backupJson.parseToJsonElement(raw)
+        extractJsonEntries(element)
+      }.getOrNull()
+    if (!jsonParsed.isNullOrEmpty()) return jsonParsed
+
+    val result = mutableListOf<Pair<String, String>>()
+    raw.lines().forEach { rawLine ->
+      val line = rawLine.trim()
+      if (line.isBlank()) return@forEach
+      when {
+        line.contains('\t') -> {
+          val parts = line.split('\t').map { it.trim() }.filter { it.isNotBlank() }
+          if (parts.size == 2) result += parts[1] to parts[0]
+          else parts.forEach { result += it to "" }
+        }
+        line.contains('=') && !line.contains(',') -> {
+          val idx = line.indexOf('=')
+          val key = line.substring(0, idx).trim()
+          val value = line.substring(idx + 1).trim()
+          if (value.isNotBlank()) result += value to key
+        }
+        line.contains(':') && !line.startsWith("http", ignoreCase = true) && !line.contains(',') -> {
+          val idx = line.indexOf(':')
+          val key = line.substring(0, idx).trim()
+          val value = line.substring(idx + 1).trim()
+          if (key.isNotBlank() && value.isNotBlank() && !key.all { it.isDigit() }) {
+            result += value to key
+          } else {
+            result += line to ""
+          }
+        }
+        line.contains(',') || line.contains(';') -> {
+          val delim = if (line.contains(',')) ',' else ';'
+          val parts = line.split(delim).map { it.trim() }.filter { it.isNotBlank() }
+          val looksLikeLabelValuePair =
+            parts.size == 2 &&
+              parts[0].firstOrNull()?.isLetter() == true &&
+              parts[0].length <= 28
+          if (looksLikeLabelValuePair) {
+            result += parts[1] to parts[0]
+          } else {
+            parts.forEach { result += it to "" }
+          }
+        }
+        else -> result += line to ""
+      }
+    }
+    return result
+  }
+
+  private fun extractJsonEntries(element: JsonElement): List<Pair<String, String>> =
+    when (element) {
+      is JsonObject ->
+        element.entries.mapNotNull { (key, value) ->
+          val str =
+            if (value is JsonPrimitive) value.contentOrNull ?: value.toString()
+            else value.toString()
+          val clean = str.trim()
+          if (clean.isBlank()) null else clean to key
+        }
+      is JsonArray ->
+        element.flatMap { item ->
+          when (item) {
+            is JsonPrimitive -> {
+              val clean = (item.contentOrNull ?: item.toString()).trim()
+              if (clean.isBlank()) emptyList() else listOf(clean to "")
+            }
+            is JsonObject -> {
+              val explicitVal = item["value"] as? JsonPrimitive
+              val explicitLabel = item["label"] as? JsonPrimitive
+              if (explicitVal != null) {
+                val v = (explicitVal.contentOrNull ?: "").trim()
+                val l = (explicitLabel?.contentOrNull ?: "").trim()
+                if (v.isBlank()) emptyList() else listOf(v to l)
+              } else {
+                extractJsonEntries(item)
+              }
+            }
+            else -> emptyList()
+          }
+        }
+      is JsonPrimitive -> {
+        val clean = (element.contentOrNull ?: element.toString()).trim()
+        if (clean.isBlank()) emptyList() else listOf(clean to "")
+      }
+    }
 
   fun upsertDefaultDataField(profileId: String, fieldId: String?, label: String, value: String) {
     viewModelScope.launch { toolsRepo.upsertDefaultDataField(profileId, fieldId, label, value) }

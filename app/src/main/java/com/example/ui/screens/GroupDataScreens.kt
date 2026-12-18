@@ -4,7 +4,15 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +38,7 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircleOutline
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
@@ -44,6 +53,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -386,6 +396,9 @@ fun GroupEntriesDetailScreen(
   val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
   var showTopMoreMenu by remember { mutableStateOf(false) }
+  var fabExpanded by rememberSaveable { mutableStateOf(false) }
+  BackHandler(enabled = fabExpanded) { fabExpanded = false }
+
   var showManualDialog by rememberSaveable { mutableStateOf(false) }
   var manualValueDraft by rememberSaveable { mutableStateOf("") }
   var manualLabelDraft by rememberSaveable { mutableStateOf("") }
@@ -500,48 +513,75 @@ fun GroupEntriesDetailScreen(
         },
       )
     },
-  ) { innerPadding ->
-    val entries = group?.entries.orEmpty()
-    Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    floatingActionButton = {
+      Column(
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        FilledTonalButton(
-          onClick = {
-            haptics.click()
-            bulkPasteDraft = ""
-            showUploadDialog = true
-          },
-          shape = RoundedCornerShape(16.dp),
-          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-          modifier = Modifier.weight(1f).testTag("group_upload_button"),
+        AnimatedVisibility(
+          visible = fabExpanded,
+          enter = fadeIn() + slideInVertically { it / 2 },
+          exit = fadeOut() + slideOutVertically { it / 2 },
         ) {
-          Icon(Icons.Filled.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-          Spacer(Modifier.width(6.dp))
-          Text("Upload", maxLines = 1, overflow = TextOverflow.Ellipsis)
+          Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            ExtendedFloatingActionButton(
+              onClick = {
+                haptics.click()
+                fabExpanded = false
+                bulkPasteDraft = ""
+                showUploadDialog = true
+              },
+              icon = { Icon(Icons.Filled.UploadFile, contentDescription = null) },
+              text = { Text("Upload") },
+              containerColor = MaterialTheme.colorScheme.secondaryContainer,
+              contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+              modifier = Modifier.testTag("group_upload_button"),
+            )
+            ExtendedFloatingActionButton(
+              onClick = {
+                haptics.click()
+                fabExpanded = false
+                manualValueDraft = ""
+                manualLabelDraft = ""
+                showManualDialog = true
+              },
+              icon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+              text = { Text("Manual") },
+              containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+              contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+              modifier = Modifier.testTag("group_manual_add_button"),
+            )
+          }
         }
-        Button(
+        FloatingActionButton(
           onClick = {
             haptics.click()
-            manualValueDraft = ""
-            manualLabelDraft = ""
-            showManualDialog = true
+            fabExpanded = !fabExpanded
           },
-          shape = RoundedCornerShape(16.dp),
-          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-          modifier = Modifier.weight(1f).testTag("group_manual_add_button"),
+          containerColor = MaterialTheme.colorScheme.primary,
+          contentColor = MaterialTheme.colorScheme.onPrimary,
+          modifier = Modifier.testTag("group_detail_fab"),
         ) {
-          Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-          Spacer(Modifier.width(6.dp))
-          Text("Manual Type", maxLines = 1, overflow = TextOverflow.Ellipsis)
+          Icon(
+            imageVector = if (fabExpanded) Icons.Filled.Close else Icons.Filled.Add,
+            contentDescription = if (fabExpanded) "Close options" else "Add entries",
+          )
         }
       }
-
+    },
+  ) { innerPadding ->
+    val entries = group?.entries.orEmpty()
+    Box(modifier = Modifier.fillMaxSize()) {
       if (entries.isEmpty()) {
         Box(
           modifier =
-            Modifier.fillMaxSize().padding(horizontal = 24.dp).testTag("group_detail_empty_state"),
+            Modifier.fillMaxSize()
+              .padding(innerPadding)
+              .padding(horizontal = 24.dp)
+              .testTag("group_detail_empty_state"),
           contentAlignment = Alignment.Center,
         ) {
           Surface(
@@ -572,7 +612,7 @@ fun GroupEntriesDetailScreen(
                 textAlign = TextAlign.Center,
               )
               Text(
-                text = "Use Upload to import numbers from a file or paste list, or tap Manual Type to add entries one by one.",
+                text = "Tap the + button below to choose Upload for a file or pasted list, or Manual to type entries one by one.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -582,8 +622,8 @@ fun GroupEntriesDetailScreen(
         }
       } else {
         LazyColumn(
-          modifier = Modifier.fillMaxSize(),
-          contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 32.dp),
+          modifier = Modifier.fillMaxSize().padding(innerPadding),
+          contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 104.dp),
           verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           itemsIndexed(items = entries, key = { _, e -> e.id }) { index, entry ->
@@ -740,6 +780,23 @@ fun GroupEntriesDetailScreen(
             }
           }
         }
+      }
+
+      AnimatedVisibility(
+        visible = fabExpanded,
+        enter = fadeIn(),
+        exit = fadeOut(),
+      ) {
+        Box(
+          modifier =
+            Modifier.fillMaxSize()
+              .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.34f))
+              .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = { fabExpanded = false },
+              )
+        )
       }
     }
   }

@@ -454,11 +454,63 @@ class WorkspaceToolsRepository(private val context: Context) {
   }
 
   suspend fun createDefaultDataProfile(name: String): DefaultDataProfile {
-    val profile = DefaultDataProfile(name = name.trim().ifBlank { "Default Data" })
+    val profile = DefaultDataProfile(name = name.trim().ifBlank { "Generated Data" })
     updateState { state ->
       state.copy(defaultDataProfiles = listOf(profile) + state.defaultDataProfiles)
     }
     return profile
+  }
+
+  suspend fun createGeneratedDataProfileNow(name: String): DefaultDataProfile {
+    val cleanName = name.trim().ifBlank { "Generated Data" }
+    val profile =
+      DefaultDataProfile(
+        name = cleanName,
+        fields = buildGeneratedDefaultFields(),
+      )
+    updateState { state ->
+      state.copy(defaultDataProfiles = listOf(profile) + state.defaultDataProfiles)
+    }
+    return profile
+  }
+
+  suspend fun createUploadedFileGroup(
+    fileName: String,
+    items: List<Pair<String, String>>,
+  ): Pair<String, String> {
+    val cleanName = fileName.trim().ifBlank { "Uploaded File" }
+    val normalized =
+      items.mapNotNull { (rawVal, rawLabel) ->
+        val cleanVal = rawVal.trim()
+        if (cleanVal.isBlank()) null
+        else GroupDataEntry(value = cleanVal, label = rawLabel.trim())
+      }
+    val newGroup = DataGroupItem(name = cleanName, entries = normalized)
+    var resolvedWorkspaceId = ""
+    updateState { state ->
+      val existing =
+        state.groupDataWorkspaces.firstOrNull {
+          it.name.equals("Uploaded Files", ignoreCase = true)
+        }
+      if (existing != null) {
+        resolvedWorkspaceId = existing.id
+        state.copy(
+          groupDataWorkspaces =
+            state.groupDataWorkspaces.map { ws ->
+              if (ws.id == existing.id) ws.copy(groups = listOf(newGroup) + ws.groups) else ws
+            }
+        )
+      } else {
+        val createdWs =
+          GroupDataWorkspace(
+            name = "Uploaded Files",
+            groups = listOf(newGroup),
+          )
+        resolvedWorkspaceId = createdWs.id
+        state.copy(groupDataWorkspaces = listOf(createdWs) + state.groupDataWorkspaces)
+      }
+    }
+    return resolvedWorkspaceId to newGroup.id
   }
 
   suspend fun renameDefaultDataProfile(profileId: String, newName: String) {
@@ -831,14 +883,17 @@ class WorkspaceToolsRepository(private val context: Context) {
 
   private fun buildGeneratedDefaultFields(): List<DefaultDataField> {
     val firstNames = listOf("Aarav", "Maya", "Liam", "Nadia", "Rohan", "Elena", "Noah", "Zara")
+    val middleNames = listOf("Ray", "Grace", "Leo", "Iris", "Dev", "Claire", "Owen", "Noor")
     val lastNames = listOf("Sharma", "Lin", "Carter", "Patel", "Brooks", "Khan", "Rivera", "Kim")
+    val genders = listOf("Female", "Male", "Non-binary", "Prefer not to say")
     val streets =
       listOf(
         "742 Evergreen Terrace",
-        "218 Oakridge Ave, Apt 4B",
+        "218 Oakridge Ave",
         "905 Cedar Park Blvd",
         "1410 Sunset Ridge Dr",
       )
+    val apartments = listOf("Apt 4B", "Suite 210", "Unit 12", "Floor 3, Apt 3C")
     val locations =
       listOf(
         Triple("Austin", "TX", "78701"),
@@ -853,11 +908,39 @@ class WorkspaceToolsRepository(private val context: Context) {
         Triple("United Kingdom", "+44", "770"),
         Triple("Canada", "+1", "647"),
       )
+    val nationalities = listOf("American", "Indian", "British", "Canadian")
+    val languages = listOf("English (US)", "English (UK)", "English & Hindi", "English & French")
+    val timezones = listOf("America/Chicago", "America/Los_Angeles", "Asia/Kolkata", "Europe/London")
     val companies = listOf("Northstar Labs", "PulseWorks Co", "Brightline Systems", "Veridian Tech")
+    val jobTitles =
+      listOf("Product Analyst", "QA Automation Engineer", "Operations Lead", "Software Designer")
+    val securityQuestions =
+      listOf(
+        "What was the name of your first school?" to "Oakwood Elementary",
+        "What city were you born in?" to "Riverview",
+        "What is your favorite childhood book?" to "Treasure Island",
+      )
+    val monthNames =
+      listOf(
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+      )
 
     val first = firstNames[Random.nextInt(firstNames.size)]
+    val middle = middleNames[Random.nextInt(middleNames.size)]
     val last = lastNames[Random.nextInt(lastNames.size)]
-    val fullName = "$first $last"
+    val fullName = "$first $middle $last"
+    val gender = genders[Random.nextInt(genders.size)]
     val tag = Random.nextInt(10, 99)
     val username = "${first.lowercase()}_${last.lowercase()}$tag"
     val email = "${first.lowercase()}.${last.lowercase()}$tag@example.com"
@@ -881,38 +964,66 @@ class WorkspaceToolsRepository(private val context: Context) {
         append(symbols[Random.nextInt(symbols.length)])
       }
 
-    val (country, countryCode, areaPrefix) = countryOptions[Random.nextInt(countryOptions.size)]
+    val countryIdx = Random.nextInt(countryOptions.size)
+    val (country, countryCode, areaPrefix) = countryOptions[countryIdx]
     val phoneNumber = "$areaPrefix${Random.nextInt(100, 999)}${Random.nextInt(1000, 9999)}"
+    val altPhoneNumber = "$areaPrefix${Random.nextInt(100, 999)}${Random.nextInt(1000, 9999)}"
     val otp = Random.nextInt(100000, 999999).toString()
     val pin = Random.nextInt(1000, 9999).toString()
     val (city, stateCode, zip) = locations[Random.nextInt(locations.size)]
     val street = streets[Random.nextInt(streets.size)]
+    val apt = apartments[Random.nextInt(apartments.size)]
+
+    val birthYear = Random.nextInt(1988, 2002)
+    val birthMonthIdx = Random.nextInt(1, 13)
+    val birthDay = Random.nextInt(1, 29)
     val dob =
-      "${Random.nextInt(1988, 2002)}-${Random.nextInt(1, 13).toString().padStart(2, '0')}-${Random.nextInt(1, 29).toString().padStart(2, '0')}"
+      "$birthYear-${birthMonthIdx.toString().padStart(2, '0')}-${birthDay.toString().padStart(2, '0')}"
+    val age = (2026 - birthYear).toString()
+
     val company = companies[Random.nextInt(companies.size)]
+    val jobTitle = jobTitles[Random.nextInt(jobTitles.size)]
     val website = "https://${company.lowercase().replace(" ", "")}.example.com"
+    val (secQuestion, secAnswer) = securityQuestions[Random.nextInt(securityQuestions.size)]
+    val socialHandle = "@${first.lowercase()}${last.lowercase()}$tag"
 
     return listOf(
       DefaultDataField(label = "Full Name", value = fullName),
       DefaultDataField(label = "First Name", value = first),
+      DefaultDataField(label = "Middle Name", value = middle),
       DefaultDataField(label = "Last Name", value = last),
+      DefaultDataField(label = "Gender", value = gender),
+      DefaultDataField(label = "Date of Birth", value = dob),
+      DefaultDataField(label = "Birth Day", value = birthDay.toString().padStart(2, '0')),
+      DefaultDataField(label = "Birth Month", value = monthNames[birthMonthIdx - 1]),
+      DefaultDataField(label = "Birth Year", value = birthYear.toString()),
+      DefaultDataField(label = "Age", value = age),
       DefaultDataField(label = "Username", value = username),
       DefaultDataField(label = "Email", value = email),
+      DefaultDataField(label = "Recovery Email", value = recoveryEmail),
       DefaultDataField(label = "Password", value = password),
+      DefaultDataField(label = "Confirm Password", value = password),
       DefaultDataField(label = "Country Code", value = countryCode),
       DefaultDataField(label = "Phone Number", value = phoneNumber),
       DefaultDataField(label = "Full Phone", value = "$countryCode$phoneNumber"),
+      DefaultDataField(label = "Alternate Phone", value = "$countryCode$altPhoneNumber"),
       DefaultDataField(label = "OTP Code", value = otp),
       DefaultDataField(label = "PIN Code", value = pin),
       DefaultDataField(label = "Address", value = street),
+      DefaultDataField(label = "Apartment / Suite", value = apt),
       DefaultDataField(label = "City", value = city),
       DefaultDataField(label = "State / Province", value = stateCode),
       DefaultDataField(label = "Postal / ZIP Code", value = zip),
       DefaultDataField(label = "Country", value = country),
-      DefaultDataField(label = "Date of Birth", value = dob),
+      DefaultDataField(label = "Nationality", value = nationalities[countryIdx]),
+      DefaultDataField(label = "Language", value = languages[countryIdx]),
+      DefaultDataField(label = "Timezone", value = timezones[countryIdx]),
       DefaultDataField(label = "Company", value = company),
+      DefaultDataField(label = "Job Title", value = jobTitle),
       DefaultDataField(label = "Website", value = website),
-      DefaultDataField(label = "Recovery Email", value = recoveryEmail),
+      DefaultDataField(label = "Social Handle", value = socialHandle),
+      DefaultDataField(label = "Security Question", value = secQuestion),
+      DefaultDataField(label = "Security Answer", value = secAnswer),
       DefaultDataField(label = "Notes", value = "Auto-generated test & macro profile"),
     )
   }

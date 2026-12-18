@@ -28,6 +28,8 @@ import com.example.MainActivity
 import com.example.PulseApplication
 import com.example.R
 import com.example.domain.model.TriggerType
+import com.example.ui.components.formatScheduleTime12h
+import java.util.Calendar
 import java.util.concurrent.TimeUnit
 import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineScope
@@ -48,6 +50,8 @@ class PulseAutomationService : Service(), SensorEventListener {
   private var lastShakeMs = 0L
   private var shakeThreshold = 14.5f
   private var shakeRegistered = false
+  @Volatile private var activeClockTargets: Set<Triple<Int, Int, Int>> = emptySet()
+  @Volatile private var hasLegacyIntervalTriggers: Boolean = false
 
   private val systemReceiver =
     object : BroadcastReceiver() {
@@ -169,20 +173,75 @@ class PulseAutomationService : Service(), SensorEventListener {
         updateNotification(enabled.size)
         val needsShake = enabled.any { m -> m.triggers.any { it.type == TriggerType.SHAKE_DEVICE } }
         updateShakeListener(needsShake)
+
+        val clockTargets = mutableSetOf<Triple<Int, Int, Int>>()
+        var legacyIntervals = false
+        enabled.forEach { macro ->
+          macro.triggers.forEach { trigger ->
+            if (trigger.isEnabled && trigger.type == TriggerType.TIME_INTERVAL) {
+              val h = trigger.params["hour"]?.toIntOrNull()
+              val m = trigger.params["minute"]?.toIntOrNull()
+              val s = trigger.params["second"]?.toIntOrNull()
+              if (trigger.params["scheduleMode"] == "CLOCK" || (h != null && m != null)) {
+                clockTargets +=
+                  Triple(
+                    (h ?: 0).coerceIn(0, 23),
+                    (m ?: 0).coerceIn(0, 59),
+                    (s ?: 0).coerceIn(0, 59),
+                  )
+              } else {
+                legacyIntervals = true
+              }
+            }
+          }
+        }
+        activeClockTargets = clockTargets
+        hasLegacyIntervalTriggers = legacyIntervals
       }
     }
 
     intervalTickerJob =
       serviceScope.launch {
         var elapsedMinutes = 0
+        var lastMinuteChecked = Calendar.getInstance().get(Calendar.MINUTE)
+        var lastClockDispatchKey = ""
         while (true) {
-          delay(60_000L)
-          elapsedMinutes += 1
-          app.automationEngine.dispatchTrigger(
-            TriggerType.TIME_INTERVAL,
-            mapOf("elapsedMinutes" to elapsedMinutes.toString()),
-            "Periodic Interval (${elapsedMinutes}m tick)",
-          )
+          val nowMs = System.currentTimeMillis()
+          val waitMs = (1000L - (nowMs % 1000L)).coerceIn(200L, 1000L)
+          delay(waitMs)
+          val cal = Calendar.getInstance()
+          val hour = cal.get(Calendar.HOUR_OF_DAY)
+          val minute = cal.get(Calendar.MINUTE)
+          val second = cal.get(Calendar.SECOND)
+          val key = "$hour:$minute:$second"
+          if (
+            key != lastClockDispatchKey &&
+              activeClockTargets.contains(Triple(hour, minute, second))
+          ) {
+            lastClockDispatchKey = key
+            val formatted = formatScheduleTime12h(hour, minute, second)
+            app.automationEngine.dispatchTrigger(
+              TriggerType.TIME_INTERVAL,
+              mapOf(
+                "scheduleMode" to "CLOCK",
+                "hour" to hour.toString(),
+                "minute" to minute.toString(),
+                "second" to second.toString(),
+              ),
+              "Clock Schedule ($formatted)",
+            )
+          }
+          if (minute != lastMinuteChecked) {
+            lastMinuteChecked = minute
+            elapsedMinutes += 1
+            if (hasLegacyIntervalTriggers) {
+              app.automationEngine.dispatchTrigger(
+                TriggerType.TIME_INTERVAL,
+                mapOf("elapsedMinutes" to elapsedMinutes.toString()),
+                "Periodic Interval (${elapsedMinutes}m tick)",
+              )
+            }
+          }
         }
       }
 

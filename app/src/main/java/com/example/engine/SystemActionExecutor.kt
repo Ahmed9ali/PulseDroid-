@@ -28,6 +28,7 @@ import com.example.domain.model.ActionType
 import com.example.domain.model.ConstraintType
 import com.example.domain.model.MacroAction
 import com.example.domain.model.MacroConstraint
+import com.example.ui.components.readDeviceScreenResolution
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -205,24 +206,688 @@ class SystemActionExecutor(private val context: Context) {
         setFlashlight(mode)
       }
       ActionType.SCREEN_TAP -> {
-        val x = action.params["x"]?.toFloatOrNull() ?: 540f
-        val y = action.params["y"]?.toFloatOrNull() ?: 1100f
-        val duration = action.params["durationMs"]?.toLongOrNull() ?: 60L
-        performTap(x, y, duration)
+        val mode = action.params["clickMode"] ?: "XY_LOCATION"
+        when (mode) {
+          "CURRENT_FOCUS" -> {
+            val service = PulseAccessibilityService.instance
+            if (service == null) {
+              ActionOutcome(
+                executed = false,
+                partialWarning = true,
+                message = "Click (Current Focus) requires Accessibility Service enabled",
+              )
+            } else {
+              val ok = withContext(Dispatchers.Main) { service.clickCurrentFocus() }
+              ActionOutcome(
+                executed = ok,
+                partialWarning = !ok,
+                message =
+                  if (ok) "Clicked currently focused element"
+                  else "No clickable focused element found",
+              )
+            }
+          }
+          "TEXT_CONTENT" -> {
+            val text = action.params["targetText"].orEmpty()
+            val service = PulseAccessibilityService.instance
+            if (service == null) {
+              ActionOutcome(
+                executed = false,
+                partialWarning = true,
+                message = "Click '$text' requires Accessibility Service enabled",
+              )
+            } else if (text.isBlank()) {
+              ActionOutcome(executed = false, message = "Target text content is empty")
+            } else {
+              val ok = withContext(Dispatchers.Main) { service.clickNodeByText(text) }
+              ActionOutcome(
+                executed = ok,
+                partialWarning = !ok,
+                message =
+                  if (ok) "Clicked text '$text'"
+                  else "Text '$text' not found on screen",
+              )
+            }
+          }
+          "VIEW_ID" -> {
+            val viewId = action.params["viewId"].orEmpty()
+            val service = PulseAccessibilityService.instance
+            if (service == null) {
+              ActionOutcome(
+                executed = false,
+                partialWarning = true,
+                message = "Click View ID '$viewId' requires Accessibility Service enabled",
+              )
+            } else if (viewId.isBlank()) {
+              ActionOutcome(executed = false, message = "View ID is empty")
+            } else {
+              val ok = withContext(Dispatchers.Main) { service.clickNodeByViewId(viewId) }
+              ActionOutcome(
+                executed = ok,
+                partialWarning = !ok,
+                message =
+                  if (ok) "Clicked View ID '$viewId'"
+                  else "View ID '$viewId' not found on screen",
+              )
+            }
+          }
+          "IDENTIFY_IN_APP" -> {
+            val pkg = action.params["appPackage"].orEmpty()
+            val targetText = action.params["targetText"].orEmpty()
+            val viewId = action.params["viewId"].orEmpty()
+            val service = PulseAccessibilityService.instance
+            if (service == null) {
+              ActionOutcome(
+                executed = false,
+                partialWarning = true,
+                message = "Identify in App click requires Accessibility Service enabled",
+              )
+            } else {
+              val ok =
+                withContext(Dispatchers.Main) {
+                  service.clickInApp(pkg, targetText, viewId)
+                }
+              ActionOutcome(
+                executed = ok,
+                partialWarning = !ok,
+                message =
+                  if (ok) "Clicked target in app '$pkg'"
+                  else "Target not found in foreground app '$pkg'",
+              )
+            }
+          }
+          else -> {
+            val x = action.params["x"]?.toFloatOrNull() ?: 540f
+            val y = action.params["y"]?.toFloatOrNull() ?: 1100f
+            val duration = action.params["durationMs"]?.toLongOrNull() ?: 60L
+            performTap(x, y, duration)
+          }
+        }
       }
       ActionType.LONG_PRESS -> {
-        val x = action.params["x"]?.toFloatOrNull() ?: 540f
-        val y = action.params["y"]?.toFloatOrNull() ?: 1100f
+        val mode = action.params["clickMode"] ?: "XY_LOCATION"
         val duration = (action.params["durationMs"]?.toLongOrNull() ?: 750L).coerceAtLeast(450L)
-        performTap(x, y, duration)
+        when (mode) {
+          "CURRENT_FOCUS" -> {
+            val service = PulseAccessibilityService.instance
+            if (service == null) {
+              ActionOutcome(
+                executed = false,
+                partialWarning = true,
+                message = "Long click (Current Focus) requires Accessibility Service enabled",
+              )
+            } else {
+              val ok = service.longClickCurrentFocus(duration)
+              ActionOutcome(
+                executed = ok,
+                partialWarning = !ok,
+                message =
+                  if (ok) "Long clicked currently focused element"
+                  else "No long-clickable focused element found",
+              )
+            }
+          }
+          "TEXT_CONTENT" -> {
+            val text = action.params["targetText"].orEmpty()
+            val service = PulseAccessibilityService.instance
+            if (service == null) {
+              ActionOutcome(
+                executed = false,
+                partialWarning = true,
+                message = "Long click '$text' requires Accessibility Service enabled",
+              )
+            } else if (text.isBlank()) {
+              ActionOutcome(executed = false, message = "Target text content is empty")
+            } else {
+              val ok = service.longClickNodeByText(text, duration)
+              ActionOutcome(
+                executed = ok,
+                partialWarning = !ok,
+                message =
+                  if (ok) "Long clicked text '$text'"
+                  else "Text '$text' not found on screen",
+              )
+            }
+          }
+          "VIEW_ID" -> {
+            val viewId = action.params["viewId"].orEmpty()
+            val service = PulseAccessibilityService.instance
+            if (service == null) {
+              ActionOutcome(
+                executed = false,
+                partialWarning = true,
+                message = "Long click View ID '$viewId' requires Accessibility Service enabled",
+              )
+            } else if (viewId.isBlank()) {
+              ActionOutcome(executed = false, message = "View ID is empty")
+            } else {
+              val ok = service.longClickNodeByViewId(viewId, duration)
+              ActionOutcome(
+                executed = ok,
+                partialWarning = !ok,
+                message =
+                  if (ok) "Long clicked View ID '$viewId'"
+                  else "View ID '$viewId' not found on screen",
+              )
+            }
+          }
+          "IDENTIFY_IN_APP" -> {
+            val pkg = action.params["appPackage"].orEmpty()
+            val targetText = action.params["targetText"].orEmpty()
+            val viewId = action.params["viewId"].orEmpty()
+            val service = PulseAccessibilityService.instance
+            if (service == null) {
+              ActionOutcome(
+                executed = false,
+                partialWarning = true,
+                message = "Identify in App long click requires Accessibility Service enabled",
+              )
+            } else {
+              val ok = service.longClickInApp(pkg, targetText, viewId, duration)
+              ActionOutcome(
+                executed = ok,
+                partialWarning = !ok,
+                message =
+                  if (ok) "Long clicked target in app '$pkg'"
+                  else "Target not found in foreground app '$pkg'",
+              )
+            }
+          }
+          else -> {
+            val x = action.params["x"]?.toFloatOrNull() ?: 540f
+            val y = action.params["y"]?.toFloatOrNull() ?: 1100f
+            performTap(x, y, duration)
+          }
+        }
       }
       ActionType.SCREEN_SWIPE -> {
-        val sx = action.params["startX"]?.toFloatOrNull() ?: 540f
-        val sy = action.params["startY"]?.toFloatOrNull() ?: 1600f
-        val ex = action.params["endX"]?.toFloatOrNull() ?: 540f
-        val ey = action.params["endY"]?.toFloatOrNull() ?: 600f
-        val duration = action.params["durationMs"]?.toLongOrNull() ?: 320L
-        performSwipe(sx, sy, ex, ey, duration)
+        val usePercent = action.params["coordUnit"] == "PERCENTAGE"
+        val twoFinger = action.params["fingers"] == "TWO_FINGER"
+        val blockUntilComplete =
+          action.params["blockUntilComplete"]?.toBooleanStrictOrNull() ?: true
+        val duration = (action.params["durationMs"]?.toLongOrNull() ?: 320L).coerceIn(40L, 4000L)
+        val (screenW, screenH) = readDeviceScreenResolution(context)
+
+        val rawSx = action.params["startX"]?.toFloatOrNull() ?: if (usePercent) 50f else 540f
+        val rawSy = action.params["startY"]?.toFloatOrNull() ?: if (usePercent) 70f else 1600f
+        val rawEx = action.params["endX"]?.toFloatOrNull() ?: if (usePercent) 50f else 540f
+        val rawEy = action.params["endY"]?.toFloatOrNull() ?: if (usePercent) 25f else 600f
+
+        val sx = if (usePercent) (rawSx.coerceIn(0f, 100f) / 100f) * screenW else rawSx
+        val sy = if (usePercent) (rawSy.coerceIn(0f, 100f) / 100f) * screenH else rawSy
+        val ex = if (usePercent) (rawEx.coerceIn(0f, 100f) / 100f) * screenW else rawEx
+        val ey = if (usePercent) (rawEy.coerceIn(0f, 100f) / 100f) * screenH else rawEy
+
+        val service = PulseAccessibilityService.instance
+        if (service == null) {
+          ActionOutcome(
+            executed = false,
+            partialWarning = true,
+            message = "Gesture requires PulseMacro Accessibility Service enabled",
+          )
+        } else {
+          val ok =
+            service.performGesture(
+              startX = sx,
+              startY = sy,
+              endX = ex,
+              endY = ey,
+              durationMs = duration,
+              twoFinger = twoFinger,
+              blockUntilComplete = blockUntilComplete,
+            )
+          val fingerText = if (twoFinger) "2-finger" else "1-finger"
+          ActionOutcome(
+            executed = ok,
+            partialWarning = !ok,
+            message =
+              if (ok) {
+                "$fingerText gesture (${sx.toInt()},${sy.toInt()}) → (${ex.toInt()},${ey.toInt()}) in ${duration}ms"
+              } else {
+                "$fingerText gesture cancelled"
+              },
+          )
+        }
+      }
+      ActionType.CONTEXT_CLICK -> {
+        val mode = action.params["clickMode"] ?: "XY_LOCATION"
+        when (mode) {
+          "CURRENT_FOCUS" -> {
+            val service = PulseAccessibilityService.instance
+            if (service == null) {
+              ActionOutcome(
+                executed = false,
+                partialWarning = true,
+                message = "Context click (Current Focus) requires Accessibility Service enabled",
+              )
+            } else {
+              val ok = service.contextClickCurrentFocus()
+              ActionOutcome(
+                executed = ok,
+                partialWarning = !ok,
+                message =
+                  if (ok) "Context clicked currently focused element"
+                  else "No focused element available for context click",
+              )
+            }
+          }
+          "TEXT_CONTENT" -> {
+            val text = action.params["targetText"].orEmpty()
+            val service = PulseAccessibilityService.instance
+            if (service == null) {
+              ActionOutcome(
+                executed = false,
+                partialWarning = true,
+                message = "Context click '$text' requires Accessibility Service enabled",
+              )
+            } else if (text.isBlank()) {
+              ActionOutcome(executed = false, message = "Target text content is empty")
+            } else {
+              val ok = service.contextClickNodeByText(text)
+              ActionOutcome(
+                executed = ok,
+                partialWarning = !ok,
+                message =
+                  if (ok) "Context clicked text '$text'"
+                  else "Text '$text' not found on screen",
+              )
+            }
+          }
+          "VIEW_ID" -> {
+            val viewId = action.params["viewId"].orEmpty()
+            val service = PulseAccessibilityService.instance
+            if (service == null) {
+              ActionOutcome(
+                executed = false,
+                partialWarning = true,
+                message = "Context click View ID '$viewId' requires Accessibility Service enabled",
+              )
+            } else if (viewId.isBlank()) {
+              ActionOutcome(executed = false, message = "View ID is empty")
+            } else {
+              val ok = service.contextClickNodeByViewId(viewId)
+              ActionOutcome(
+                executed = ok,
+                partialWarning = !ok,
+                message =
+                  if (ok) "Context clicked View ID '$viewId'"
+                  else "View ID '$viewId' not found on screen",
+              )
+            }
+          }
+          "IDENTIFY_IN_APP" -> {
+            val pkg = action.params["appPackage"].orEmpty()
+            val targetText = action.params["targetText"].orEmpty()
+            val viewId = action.params["viewId"].orEmpty()
+            val service = PulseAccessibilityService.instance
+            if (service == null) {
+              ActionOutcome(
+                executed = false,
+                partialWarning = true,
+                message = "Identify in App context click requires Accessibility Service enabled",
+              )
+            } else {
+              val ok = service.contextClickInApp(pkg, targetText, viewId)
+              ActionOutcome(
+                executed = ok,
+                partialWarning = !ok,
+                message =
+                  if (ok) "Context clicked target in app '$pkg'"
+                  else "Target not found in foreground app '$pkg'",
+              )
+            }
+          }
+          else -> {
+            val x = action.params["x"]?.toFloatOrNull() ?: 540f
+            val y = action.params["y"]?.toFloatOrNull() ?: 1100f
+            val targetText = action.params["targetText"].orEmpty()
+            val service = PulseAccessibilityService.instance
+            if (service == null) {
+              ActionOutcome(
+                executed = false,
+                partialWarning = true,
+                message = "Context click requires PulseMacro Accessibility Service",
+              )
+            } else {
+              val ok = service.performContextClickAt(x, y, targetText)
+              ActionOutcome(
+                executed = ok,
+                partialWarning = !ok,
+                message =
+                  if (ok) "Context click at (${x.toInt()}, ${y.toInt()})"
+                  else "Context click cancelled",
+              )
+            }
+          }
+        }
+      }
+      ActionType.COPY_TEXT -> {
+        val service = PulseAccessibilityService.instance
+        if (service == null) {
+          ActionOutcome(
+            executed = false,
+            partialWarning = true,
+            message = "Copy requires PulseMacro Accessibility Service",
+          )
+        } else {
+          val ok = withContext(Dispatchers.Main) { service.performFocusedCopy() }
+          ActionOutcome(
+            executed = ok,
+            partialWarning = !ok,
+            message = if (ok) "Copied selected text" else "No selectable text found to copy",
+          )
+        }
+      }
+      ActionType.CUT_TEXT -> {
+        val service = PulseAccessibilityService.instance
+        if (service == null) {
+          ActionOutcome(
+            executed = false,
+            partialWarning = true,
+            message = "Cut requires PulseMacro Accessibility Service",
+          )
+        } else {
+          val ok = withContext(Dispatchers.Main) { service.performFocusedCut() }
+          ActionOutcome(
+            executed = ok,
+            partialWarning = !ok,
+            message = if (ok) "Cut selected text" else "No selectable text found to cut",
+          )
+        }
+      }
+      ActionType.PASTE_TEXT -> {
+        val useCustom = action.params["pasteSource"] == "CUSTOM_TEXT"
+        val customText = action.params["customText"].orEmpty()
+        val clearExisting = action.params["clearExisting"]?.toBooleanStrictOrNull() ?: false
+        val targetMode = action.params["pasteTarget"] ?: "CURRENT_FOCUS"
+        val viewId = action.params["viewId"].orEmpty()
+        val service = PulseAccessibilityService.instance
+        if (service == null) {
+          ActionOutcome(
+            executed = false,
+            partialWarning = true,
+            message = "Paste requires PulseMacro Accessibility Service",
+          )
+        } else if (useCustom && customText.isBlank()) {
+          ActionOutcome(executed = false, message = "Custom paste text is empty")
+        } else {
+          val ok =
+            withContext(Dispatchers.Main) {
+              service.performPasteIntoTarget(
+                useCustomText = useCustom,
+                customText = customText,
+                clearExisting = clearExisting,
+                targetMode = targetMode,
+                viewId = viewId,
+              )
+            }
+          ActionOutcome(
+            executed = ok,
+            partialWarning = !ok,
+            message =
+              if (ok) {
+                val srcLabel = if (useCustom) "custom text" else "clipboard text"
+                val dstLabel = if (targetMode == "VIEW_ID") "View ID '$viewId'" else "focused field"
+                val clearNote = if (clearExisting) " (cleared existing)" else ""
+                "Pasted $srcLabel into $dstLabel$clearNote"
+              } else {
+                "Target field not found for paste"
+              },
+          )
+        }
+      }
+      ActionType.CLEAR_SELECTION -> {
+        val service = PulseAccessibilityService.instance
+        if (service == null) {
+          ActionOutcome(
+            executed = false,
+            partialWarning = true,
+            message = "Clear selection requires PulseMacro Accessibility Service",
+          )
+        } else {
+          val ok = withContext(Dispatchers.Main) { service.performClearSelection() }
+          ActionOutcome(
+            executed = ok,
+            partialWarning = !ok,
+            message = if (ok) "Cleared text selection" else "No active text selection found",
+          )
+        }
+      }
+      ActionType.GESTURE_SEQUENCE -> {
+        val service = PulseAccessibilityService.instance
+        if (service == null) {
+          ActionOutcome(
+            executed = false,
+            partialWarning = true,
+            message = "Gesture sequence requires PulseMacro Accessibility Service",
+          )
+        } else if (action.params.containsKey("swipes") || action.params.containsKey("startX")) {
+          val usePercent = action.params["coordUnit"] == "PERCENTAGE"
+          val blockUntilComplete =
+            action.params["blockUntilComplete"]?.toBooleanStrictOrNull() ?: true
+          val segmentDuration =
+            (action.params["durationMs"]?.toLongOrNull() ?: 320L).coerceIn(40L, 4000L)
+          val (screenW, screenH) = readDeviceScreenResolution(context)
+
+          val rawSx = action.params["startX"]?.toFloatOrNull() ?: if (usePercent) 50f else 540f
+          val rawSy = action.params["startY"]?.toFloatOrNull() ?: if (usePercent) 70f else 1600f
+          val toPxX: (Float) -> Float = { v ->
+            if (usePercent) (v.coerceIn(0f, 100f) / 100f) * screenW else v
+          }
+          val toPxY: (Float) -> Float = { v ->
+            if (usePercent) (v.coerceIn(0f, 100f) / 100f) * screenH else v
+          }
+
+          val points = mutableListOf(toPxX(rawSx) to toPxY(rawSy))
+          val rawSwipes = action.params["swipes"].orEmpty()
+          rawSwipes.split(';').forEach { segment ->
+            val parts = segment.split(',').mapNotNull { it.trim().toFloatOrNull() }
+            if (parts.size >= 2) {
+              points += toPxX(parts[0]) to toPxY(parts[1])
+            }
+          }
+
+          if (points.size < 2) {
+            ActionOutcome(executed = false, message = "Gesture sequence needs at least one swipe point")
+          } else {
+            val ok =
+              service.performGestureSequencePath(
+                points = points,
+                segmentDurationMs = segmentDuration,
+                blockUntilComplete = blockUntilComplete,
+              )
+            val swipeCount = points.size - 1
+            ActionOutcome(
+              executed = ok,
+              partialWarning = !ok,
+              message =
+                if (ok) {
+                  "Executed gesture sequence ($swipeCount swipe${if (swipeCount == 1) "" else "s"})" +
+                    if (!blockUntilComplete) " [non-blocking]" else ""
+                } else {
+                  "Gesture sequence cancelled or rejected"
+                },
+            )
+          }
+        } else {
+          val steps = action.params["steps"].orEmpty()
+          val gapMs = action.params["delayBetweenMs"]?.toLongOrNull() ?: 160L
+          if (steps.isBlank()) {
+            ActionOutcome(executed = false, message = "Gesture sequence has no steps")
+          } else {
+            val (done, total) = service.performGestureSequence(steps, gapMs)
+            ActionOutcome(
+              executed = done == total && total > 0,
+              partialWarning = done in 1 until total || total == 0,
+              message = "Executed $done/$total gesture step(s)",
+            )
+          }
+        }
+      }
+      ActionType.PRESS_ENTER -> {
+        val service = PulseAccessibilityService.instance
+        if (service == null) {
+          ActionOutcome(
+            executed = false,
+            partialWarning = true,
+            message = "Press Enter requires PulseMacro Accessibility Service",
+          )
+        } else {
+          val ok = withContext(Dispatchers.Main) { service.performPressEnter() }
+          ActionOutcome(
+            executed = ok,
+            partialWarning = !ok,
+            message =
+              if (ok) "Sent Enter / IME submit action"
+              else "Press Enter unsupported on focused node (requires Android 11+)",
+          )
+        }
+      }
+      ActionType.PINCH_ZOOM -> {
+        val service = PulseAccessibilityService.instance
+        if (service == null) {
+          ActionOutcome(
+            executed = false,
+            partialWarning = true,
+            message = "Pinch zoom requires PulseMacro Accessibility Service",
+          )
+        } else if (action.params.containsKey("point1X") || action.params.containsKey("point2X")) {
+          val usePercent = action.params["coordUnit"] == "PERCENTAGE"
+          val zoomIn = action.params["mode"] != "OUT"
+          val zoomAmountPercent =
+            (action.params["zoomAmountPercent"]?.toFloatOrNull() ?: 50f).coerceIn(5f, 100f)
+          val duration = (action.params["durationMs"]?.toLongOrNull() ?: 420L).coerceIn(80L, 4000L)
+          val blockUntilComplete =
+            action.params["blockUntilComplete"]?.toBooleanStrictOrNull() ?: true
+          val (screenW, screenH) = readDeviceScreenResolution(context)
+
+          val toPxX: (Float) -> Float = { v ->
+            if (usePercent) (v.coerceIn(0f, 100f) / 100f) * screenW else v
+          }
+          val toPxY: (Float) -> Float = { v ->
+            if (usePercent) (v.coerceIn(0f, 100f) / 100f) * screenH else v
+          }
+
+          val p1x =
+            toPxX(action.params["point1X"]?.toFloatOrNull() ?: if (usePercent) 28f else 300f)
+          val p1y =
+            toPxY(action.params["point1Y"]?.toFloatOrNull() ?: if (usePercent) 50f else 1100f)
+          val p2x =
+            toPxX(action.params["point2X"]?.toFloatOrNull() ?: if (usePercent) 72f else 780f)
+          val p2y =
+            toPxY(action.params["point2Y"]?.toFloatOrNull() ?: if (usePercent) 50f else 1100f)
+
+          val ok =
+            service.performPinchZoomPoints(
+              point1X = p1x,
+              point1Y = p1y,
+              point2X = p2x,
+              point2Y = p2y,
+              zoomIn = zoomIn,
+              zoomAmountPercent = zoomAmountPercent,
+              durationMs = duration,
+              blockUntilComplete = blockUntilComplete,
+            )
+          ActionOutcome(
+            executed = ok,
+            partialWarning = !ok,
+            message =
+              if (ok) {
+                "${if (zoomIn) "Pinch zoom in" else "Pinch zoom out"} (${zoomAmountPercent.toInt()}%)" +
+                  if (!blockUntilComplete) " [non-blocking]" else ""
+              } else {
+                "Pinch zoom gesture cancelled"
+              },
+          )
+        } else {
+          val cx = action.params["centerX"]?.toFloatOrNull() ?: 540f
+          val cy = action.params["centerY"]?.toFloatOrNull() ?: 1100f
+          val zoomIn = action.params["mode"] != "OUT"
+          val spread = action.params["spreadPx"]?.toFloatOrNull() ?: 260f
+          val duration = action.params["durationMs"]?.toLongOrNull() ?: 420L
+          val ok = service.performPinchZoom(cx, cy, zoomIn, spread, duration)
+          ActionOutcome(
+            executed = ok,
+            partialWarning = !ok,
+            message =
+              if (ok) "${if (zoomIn) "Pinch zoom in" else "Pinch zoom out"} at (${cx.toInt()}, ${cy.toInt()})"
+              else "Pinch zoom gesture cancelled",
+          )
+        }
+      }
+      ActionType.TWO_FINGER_ROTATE -> {
+        val service = PulseAccessibilityService.instance
+        if (service == null) {
+          ActionOutcome(
+            executed = false,
+            partialWarning = true,
+            message = "Two-finger rotate requires PulseMacro Accessibility Service",
+          )
+        } else if (action.params.containsKey("point1X") || action.params.containsKey("point2X")) {
+          val usePercent = action.params["coordUnit"] == "PERCENTAGE"
+          val rotationDeg =
+            (action.params["rotationDegrees"]?.toFloatOrNull() ?: 90f).coerceIn(-360f, 360f)
+          val duration = (action.params["durationMs"]?.toLongOrNull() ?: 520L).coerceIn(120L, 4000L)
+          val blockUntilComplete =
+            action.params["blockUntilComplete"]?.toBooleanStrictOrNull() ?: true
+          val (screenW, screenH) = readDeviceScreenResolution(context)
+
+          val toPxX: (Float) -> Float = { v ->
+            if (usePercent) (v.coerceIn(0f, 100f) / 100f) * screenW else v
+          }
+          val toPxY: (Float) -> Float = { v ->
+            if (usePercent) (v.coerceIn(0f, 100f) / 100f) * screenH else v
+          }
+
+          val p1x =
+            toPxX(action.params["point1X"]?.toFloatOrNull() ?: if (usePercent) 28f else 300f)
+          val p1y =
+            toPxY(action.params["point1Y"]?.toFloatOrNull() ?: if (usePercent) 50f else 1100f)
+          val p2x =
+            toPxX(action.params["point2X"]?.toFloatOrNull() ?: if (usePercent) 72f else 780f)
+          val p2y =
+            toPxY(action.params["point2Y"]?.toFloatOrNull() ?: if (usePercent) 50f else 1100f)
+
+          val ok =
+            service.performTwoFingerRotatePoints(
+              point1X = p1x,
+              point1Y = p1y,
+              point2X = p2x,
+              point2Y = p2y,
+              rotationDegrees = rotationDeg,
+              durationMs = duration,
+              blockUntilComplete = blockUntilComplete,
+            )
+          ActionOutcome(
+            executed = ok,
+            partialWarning = !ok,
+            message =
+              if (ok) {
+                "Rotated ${rotationDeg.toInt()}°" +
+                  if (!blockUntilComplete) " [non-blocking]" else ""
+              } else {
+                "Two-finger rotate gesture cancelled"
+              },
+          )
+        } else {
+          val cx = action.params["centerX"]?.toFloatOrNull() ?: 540f
+          val cy = action.params["centerY"]?.toFloatOrNull() ?: 1100f
+          val clockwise = action.params["direction"] != "CCW"
+          val angle = action.params["angleDeg"]?.toFloatOrNull() ?: 90f
+          val radius = action.params["radiusPx"]?.toFloatOrNull() ?: 220f
+          val duration = action.params["durationMs"]?.toLongOrNull() ?: 520L
+          val ok = service.performTwoFingerRotate(cx, cy, clockwise, angle, radius, duration)
+          ActionOutcome(
+            executed = ok,
+            partialWarning = !ok,
+            message =
+              if (ok) {
+                "Rotated ${angle.toInt()}° ${if (clockwise) "clockwise" else "counter-clockwise"} at (${cx.toInt()}, ${cy.toInt()})"
+              } else {
+                "Two-finger rotate gesture cancelled"
+              },
+          )
+        }
       }
       ActionType.CLICK_NODE_BY_TEXT -> {
         val text = action.params["targetText"].orEmpty()

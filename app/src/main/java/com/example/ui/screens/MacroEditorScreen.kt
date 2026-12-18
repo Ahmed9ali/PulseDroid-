@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -87,10 +88,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -103,11 +108,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import com.example.data.preferences.ActionBlockItem
 import com.example.data.preferences.GlobalVarType
@@ -122,11 +129,21 @@ import com.example.domain.model.MacroCategory
 import com.example.domain.model.MacroConstraint
 import com.example.domain.model.MacroTrigger
 import com.example.domain.model.TriggerType
+import com.example.engine.PulseAccessibilityService
 import com.example.ui.components.ExpressiveConnectedFilterGroup
+import com.example.ui.components.GestureConfigSection
+import com.example.ui.components.GestureSequenceConfigSection
+import com.example.ui.components.GestureSwipePoint
 import com.example.ui.components.PhysicsPressableCard
+import com.example.ui.components.PinchZoomConfigSection
+import com.example.ui.components.ScheduleClockPicker
+import com.example.ui.components.TwoFingerRotateConfigSection
+import com.example.ui.components.formatScheduleTime12h
+import com.example.ui.components.formatScheduleTime24h
 import com.example.ui.haptics.LocalHapticEngine
 import com.example.ui.theme.CodeTextStyle
 import com.example.ui.theme.LocalPulseColors
+import java.util.Calendar
 import java.util.UUID
 import kotlin.math.roundToInt
 
@@ -1836,7 +1853,7 @@ private fun buildBlockHelpInfo(selection: SelectedSubordinateBlock): BlockHelpIn
         details =
           when (t.type) {
             TriggerType.TIME_INTERVAL ->
-              "Schedule triggers automatically run this macro every configured number of minutes while the automation engine is active."
+              "Schedule triggers automatically run this macro at the exact clock time (hour, minute, and second) you set while the automation engine is active."
             TriggerType.MANUAL_QUICK ->
               "Manual triggers let you launch this macro on demand from your macro library or quick controls."
             else ->
@@ -1873,6 +1890,10 @@ private fun TriggerConfigDialog(
   onConfirm: (MacroTrigger) -> Unit,
 ) {
   val haptics = LocalHapticEngine.current
+  val initialCalendar = remember { Calendar.getInstance() }
+  var scheduleHour by remember { mutableIntStateOf(initialCalendar.get(Calendar.HOUR_OF_DAY)) }
+  var scheduleMinute by remember { mutableIntStateOf(initialCalendar.get(Calendar.MINUTE)) }
+  var scheduleSecond by remember { mutableIntStateOf(0) }
   var sliderValue by remember { mutableFloatStateOf(20f) }
   var boolOption by remember { mutableStateOf(true) }
   var textInput by remember { mutableStateOf("") }
@@ -1915,15 +1936,15 @@ private fun TriggerConfigDialog(
             }
           }
           TriggerType.TIME_INTERVAL -> {
-            val mins = sliderValue.roundToInt().coerceAtLeast(1)
-            Text("Run every $mins minute(s)")
-            Slider(
-              value = sliderValue.coerceIn(1f, 120f),
-              onValueChange = {
-                sliderValue = it
-                haptics.tick()
+            ScheduleClockPicker(
+              hour24 = scheduleHour,
+              minute = scheduleMinute,
+              second = scheduleSecond,
+              onTimeChange = { h, m, s ->
+                scheduleHour = h
+                scheduleMinute = m
+                scheduleSecond = s
               },
-              valueRange = 1f..120f,
             )
           }
           TriggerType.CHARGING_STATE,
@@ -1997,13 +2018,20 @@ private fun TriggerConfigDialog(
                 )
               }
               TriggerType.TIME_INTERVAL -> {
-                val mins = sliderValue.roundToInt().coerceAtLeast(1)
+                val formatted12 = formatScheduleTime12h(scheduleHour, scheduleMinute, scheduleSecond)
+                val formatted24 = formatScheduleTime24h(scheduleHour, scheduleMinute, scheduleSecond)
                 MacroTrigger(
                   id,
                   type,
-                  "Every $mins min",
-                  "Interval: $mins minutes",
-                  mapOf("intervalMinutes" to mins.toString()),
+                  "At $formatted12",
+                  "Daily schedule ($formatted24)",
+                  mapOf(
+                    "scheduleMode" to "CLOCK",
+                    "hour" to scheduleHour.toString(),
+                    "minute" to scheduleMinute.toString(),
+                    "second" to scheduleSecond.toString(),
+                    "scheduleTime" to formatted24,
+                  ),
                 )
               }
               TriggerType.CHARGING_STATE ->
@@ -2065,6 +2093,17 @@ private fun TriggerConfigDialog(
   )
 }
 
+private enum class ClickTargetMode(
+  val title: String,
+  val subtitle: String,
+) {
+  CURRENT_FOCUS("Current Focus", "Click whichever element is focused"),
+  TEXT_CONTENT("Text Content", "Find and click by visible text or label"),
+  XY_LOCATION("X, Y Location", "Click at exact screen coordinates"),
+  IDENTIFY_IN_APP("Identify in App", "Match target inside a specific app"),
+  VIEW_ID("View ID", "Find and click by Android resource ID"),
+}
+
 @Composable
 private fun ActionConfigDialog(
   type: ActionType,
@@ -2074,6 +2113,10 @@ private fun ActionConfigDialog(
   onConfirm: (MacroAction) -> Unit,
 ) {
   val haptics = LocalHapticEngine.current
+  val context = LocalContext.current
+  val isAccessibilityConnected by PulseAccessibilityService.isConnected.collectAsStateWithLifecycle()
+  val capturedTarget by PulseAccessibilityService.capturedTarget.collectAsStateWithLifecycle()
+
   var sliderVal by remember { mutableFloatStateOf(65f) }
   var boolOption by remember { mutableStateOf(true) }
   var selectedScript by remember { mutableStateOf(availableScripts.firstOrNull()) }
@@ -2082,24 +2125,124 @@ private fun ActionConfigDialog(
       when (type) {
         ActionType.SET_VOLUME -> "MEDIA"
         ActionType.RUN_CUSTOM_SCRIPT -> availableScripts.firstOrNull()?.code.orEmpty()
+        ActionType.GESTURE_SEQUENCE -> "540,1500,540,700,320\n540,700,540,1500,320"
         else -> ""
       }
     )
   }
-  var textB by remember(type) { mutableStateOf("") }
+  var textB by remember(type) {
+    mutableStateOf(
+      when (type) {
+        ActionType.PINCH_ZOOM -> "260"
+        ActionType.TWO_FINGER_ROTATE -> "220"
+        ActionType.GESTURE_SEQUENCE -> "160"
+        ActionType.SCREEN_SWIPE -> "320"
+        else -> ""
+      }
+    )
+  }
+  var holdDurationStr by remember(type) { mutableStateOf("750") }
   var xStr by remember(type) { mutableStateOf("540") }
   var yStr by remember(type) { mutableStateOf("1150") }
   var endXStr by remember(type) { mutableStateOf("540") }
   var endYStr by remember(type) { mutableStateOf("550") }
+  var clickMode by remember(type) { mutableStateOf(ClickTargetMode.XY_LOCATION) }
+  var appPackage by remember(type) { mutableStateOf("") }
+  var appLabel by remember(type) { mutableStateOf("") }
+  var capturedViewId by remember(type) { mutableStateOf("") }
+  var capturedElementText by remember(type) { mutableStateOf("") }
+  var pasteUseCustomText by remember(type) { mutableStateOf(false) }
+  var pasteCustomText by remember(type) { mutableStateOf("") }
+  var pasteClearExisting by remember(type) { mutableStateOf(false) }
+  var pasteTargetViewId by remember(type) { mutableStateOf(false) }
+  var gestureUsePercentage by remember(type) { mutableStateOf(false) }
+  var gestureTwoFinger by remember(type) { mutableStateOf(false) }
+  var gestureShowTouchLocation by remember(type) { mutableStateOf(true) }
+  var gestureBlockUntilComplete by remember(type) { mutableStateOf(true) }
+  var seqUsePercentage by remember(type) { mutableStateOf(false) }
+  var seqShowTouchLocation by remember(type) { mutableStateOf(true) }
+  var seqShowTouchOverlay by remember(type) { mutableStateOf(true) }
+  var seqStartX by remember(type) { mutableStateOf("540") }
+  var seqStartY by remember(type) { mutableStateOf("1600") }
+  var seqSwipes by remember(type) {
+    mutableStateOf(
+      listOf(
+        GestureSwipePoint(x = "540", y = "700"),
+        GestureSwipePoint(x = "540", y = "1400"),
+      )
+    )
+  }
+  var seqDurationStr by remember(type) { mutableStateOf("320") }
+  var seqBlockUntilComplete by remember(type) { mutableStateOf(true) }
+  var pinchUsePercentage by remember(type) { mutableStateOf(false) }
+  var pinchShowTouchLocation by remember(type) { mutableStateOf(true) }
+  var pinchShowTouchOverlay by remember(type) { mutableStateOf(true) }
+  var pinchPoint1X by remember(type) { mutableStateOf("300") }
+  var pinchPoint1Y by remember(type) { mutableStateOf("1100") }
+  var pinchPoint2X by remember(type) { mutableStateOf("780") }
+  var pinchPoint2Y by remember(type) { mutableStateOf("1100") }
+  var pinchZoomIn by remember(type) { mutableStateOf(true) }
+  var pinchZoomAmountPercent by remember(type) { mutableStateOf("50") }
+  var pinchDurationStr by remember(type) { mutableStateOf("420") }
+  var pinchBlockUntilComplete by remember(type) { mutableStateOf(true) }
+  var rotateUsePercentage by remember(type) { mutableStateOf(false) }
+  var rotateShowTouchLocation by remember(type) { mutableStateOf(true) }
+  var rotateShowTouchOverlay by remember(type) { mutableStateOf(true) }
+  var rotatePoint1X by remember(type) { mutableStateOf("300") }
+  var rotatePoint1Y by remember(type) { mutableStateOf("1100") }
+  var rotatePoint2X by remember(type) { mutableStateOf("780") }
+  var rotatePoint2Y by remember(type) { mutableStateOf("1100") }
+  var rotateDegreesStr by remember(type) { mutableStateOf("90") }
+  var rotateDurationStr by remember(type) { mutableStateOf("520") }
+  var rotateBlockUntilComplete by remember(type) { mutableStateOf(true) }
+
+  LaunchedEffect(capturedTarget) {
+    val target = capturedTarget ?: return@LaunchedEffect
+    appPackage = target.packageName
+    appLabel = target.appLabel
+    capturedViewId = target.viewId
+    capturedElementText = target.text
+    xStr = target.x.toString()
+    yStr = target.y.toString()
+    if (target.text.isNotBlank()) {
+      textA = target.text
+    }
+    PulseAccessibilityService.consumeCapturedTarget()
+  }
+
+  DisposableEffect(type) {
+    onDispose {
+      PulseAccessibilityService.cancelScreenCapture()
+    }
+  }
 
   val isInputValid =
     when (type) {
+      ActionType.SCREEN_TAP,
+      ActionType.LONG_PRESS,
+      ActionType.CONTEXT_CLICK ->
+        when (clickMode) {
+          ClickTargetMode.CURRENT_FOCUS,
+          ClickTargetMode.XY_LOCATION -> true
+          ClickTargetMode.TEXT_CONTENT -> textA.isNotBlank()
+          ClickTargetMode.IDENTIFY_IN_APP -> appPackage.isNotBlank()
+          ClickTargetMode.VIEW_ID -> capturedViewId.isNotBlank()
+        }
+      ActionType.PASTE_TEXT ->
+        (!pasteUseCustomText || pasteCustomText.isNotBlank()) &&
+          (!pasteTargetViewId || capturedViewId.isNotBlank())
       ActionType.CLICK_NODE_BY_TEXT,
       ActionType.INPUT_TEXT,
       ActionType.LAUNCH_APP,
       ActionType.RUN_CUSTOM_SCRIPT -> textA.isNotBlank()
+      ActionType.GESTURE_SEQUENCE -> seqSwipes.isNotEmpty()
       else -> true
     }
+
+  val launchScreenPicker: (PulseAccessibilityService.ScreenCaptureMode) -> Unit = { mode ->
+    haptics.click()
+    PulseAccessibilityService.beginScreenCapture(context, mode)
+  }
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -2158,64 +2301,612 @@ private fun ActionConfigDialog(
               }
             }
           }
-          ActionType.SCREEN_TAP, ActionType.LONG_PRESS -> {
-            FilledTonalButton(onClick = onOpenGestureStudio, modifier = Modifier.fillMaxWidth()) {
-              Icon(Icons.Filled.TouchApp, contentDescription = null)
-              Spacer(Modifier.width(8.dp))
-              Text("Pick Visually on Touch Canvas")
+          ActionType.SCREEN_TAP,
+          ActionType.LONG_PRESS,
+          ActionType.CONTEXT_CLICK -> {
+            val isLong = type == ActionType.LONG_PRESS
+            val verbLabel =
+              when (type) {
+                ActionType.LONG_PRESS -> "long click"
+                ActionType.CONTEXT_CLICK -> "right click / context click"
+                else -> "click"
+              }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              ClickTargetMode.entries.forEach { mode ->
+                val selected = clickMode == mode
+                Surface(
+                  onClick = {
+                    haptics.tick()
+                    clickMode = mode
+                  },
+                  shape = RoundedCornerShape(14.dp),
+                  color =
+                    if (selected) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainerLow,
+                  border =
+                    BorderStroke(
+                      width = if (selected) 1.5.dp else 1.dp,
+                      color =
+                        if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .heightIn(min = 48.dp)
+                      .testTag("click_mode_${mode.name.lowercase()}"),
+                ) {
+                  Row(
+                    modifier =
+                      Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  ) {
+                    Icon(
+                      imageVector =
+                        if (selected) Icons.Filled.CheckCircle
+                        else Icons.Filled.CheckCircleOutline,
+                      contentDescription = null,
+                      tint =
+                        if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                      modifier = Modifier.size(20.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                      Text(
+                        text = mode.title,
+                        style =
+                          MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                          ),
+                        color =
+                          if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                          else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                      Text(
+                        text = mode.subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color =
+                          if (selected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                          else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                  }
+                }
+              }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+
+            if (clickMode != ClickTargetMode.CURRENT_FOCUS && !isAccessibilityConnected) {
+              Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Column(
+                  modifier = Modifier.padding(12.dp),
+                  verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Text(
+                    text = "Enable PulseMacro Accessibility Service to select directly on your mobile screen.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                  )
+                  OutlinedButton(
+                    onClick = {
+                      haptics.click()
+                      runCatching {
+                        context.startActivity(
+                          Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                          }
+                        )
+                      }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                  ) {
+                    Text("Enable Accessibility Service")
+                  }
+                }
+              }
+            }
+
+            when (clickMode) {
+              ClickTargetMode.CURRENT_FOCUS -> {
+                Text(
+                  text = "Performs a $verbLabel on whichever UI element currently has focus.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              ClickTargetMode.TEXT_CONTENT -> {
+                FilledTonalButton(
+                  enabled = isAccessibilityConnected,
+                  onClick = {
+                    launchScreenPicker(PulseAccessibilityService.ScreenCaptureMode.TEXT_CONTENT)
+                  },
+                  modifier = Modifier.fillMaxWidth().testTag("select_on_screen_text_button"),
+                ) {
+                  Icon(Icons.Filled.TouchApp, contentDescription = null)
+                  Spacer(Modifier.width(8.dp))
+                  Text("Select Text on Mobile Screen")
+                }
+                OutlinedTextField(
+                  value = textA,
+                  onValueChange = { textA = it },
+                  label = { Text("Text Content") },
+                  placeholder = { Text("Tap above or enter text") },
+                  singleLine = true,
+                  modifier = Modifier.fillMaxWidth().testTag("click_text_content_input"),
+                )
+              }
+              ClickTargetMode.XY_LOCATION -> {
+                FilledTonalButton(
+                  enabled = isAccessibilityConnected,
+                  onClick = {
+                    launchScreenPicker(PulseAccessibilityService.ScreenCaptureMode.XY_LOCATION)
+                  },
+                  modifier = Modifier.fillMaxWidth().testTag("select_on_screen_xy_button"),
+                ) {
+                  Icon(Icons.Filled.TouchApp, contentDescription = null)
+                  Spacer(Modifier.width(8.dp))
+                  Text("Select Point on Mobile Screen")
+                }
+                OutlinedButton(
+                  onClick = onOpenGestureStudio,
+                  modifier = Modifier.fillMaxWidth(),
+                ) {
+                  Text("Pick Visually on Touch Canvas")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  OutlinedTextField(
+                    value = xStr,
+                    onValueChange = { xStr = it },
+                    label = { Text("X (px)") },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                  )
+                  OutlinedTextField(
+                    value = yStr,
+                    onValueChange = { yStr = it },
+                    label = { Text("Y (px)") },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                  )
+                }
+              }
+              ClickTargetMode.IDENTIFY_IN_APP -> {
+                FilledTonalButton(
+                  enabled = isAccessibilityConnected,
+                  onClick = {
+                    launchScreenPicker(PulseAccessibilityService.ScreenCaptureMode.IDENTIFY_IN_APP)
+                  },
+                  modifier = Modifier.fillMaxWidth().testTag("select_on_screen_app_button"),
+                ) {
+                  Icon(Icons.Filled.TouchApp, contentDescription = null)
+                  Spacer(Modifier.width(8.dp))
+                  Text(
+                    if (appPackage.isBlank()) "Select App & Element on Screen"
+                    else "Re-select App on Screen",
+                  )
+                }
+                Surface(
+                  shape = RoundedCornerShape(14.dp),
+                  color = MaterialTheme.colorScheme.surfaceContainerLow,
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                  modifier = Modifier.fillMaxWidth().testTag("captured_app_summary"),
+                ) {
+                  Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                  ) {
+                    if (appPackage.isBlank()) {
+                      Text(
+                        text = "No app selected yet",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                      Text(
+                        text = "Tap the button above, open the target app on your phone, and tap the item.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                    } else {
+                      Text(
+                        text = appLabel.ifBlank { appPackage.substringAfterLast('.') },
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                      )
+                      Text(
+                        text = appPackage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                      if (capturedElementText.isNotBlank()) {
+                        Text(
+                          text = "Element: $capturedElementText",
+                          style = MaterialTheme.typography.bodySmall,
+                          color = MaterialTheme.colorScheme.onSurface,
+                        )
+                      }
+                      if (capturedViewId.isNotBlank()) {
+                        Text(
+                          text = "ID: $capturedViewId",
+                          style = MaterialTheme.typography.bodySmall,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                      }
+                    }
+                  }
+                }
+              }
+              ClickTargetMode.VIEW_ID -> {
+                FilledTonalButton(
+                  enabled = isAccessibilityConnected,
+                  onClick = {
+                    launchScreenPicker(PulseAccessibilityService.ScreenCaptureMode.VIEW_ID)
+                  },
+                  modifier = Modifier.fillMaxWidth().testTag("select_on_screen_view_id_button"),
+                ) {
+                  Icon(Icons.Filled.TouchApp, contentDescription = null)
+                  Spacer(Modifier.width(8.dp))
+                  Text(
+                    if (capturedViewId.isBlank()) "Select View ID on Mobile Screen"
+                    else "Re-select View ID on Screen",
+                  )
+                }
+                Surface(
+                  shape = RoundedCornerShape(14.dp),
+                  color = MaterialTheme.colorScheme.surfaceContainerLow,
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                  modifier = Modifier.fillMaxWidth().testTag("captured_view_id_summary"),
+                ) {
+                  Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                  ) {
+                    if (capturedViewId.isBlank()) {
+                      Text(
+                        text = "No View ID selected yet",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                      Text(
+                        text = "Tap the button above, then tap the target button or field on your mobile screen.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                    } else {
+                      Text(
+                        text = capturedViewId.substringAfterLast('/'),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                      )
+                      Text(
+                        text = capturedViewId,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                      if (capturedElementText.isNotBlank()) {
+                        Text(
+                          text = "Label: $capturedElementText",
+                          style = MaterialTheme.typography.bodySmall,
+                          color = MaterialTheme.colorScheme.onSurface,
+                        )
+                      }
+                    }
+                  }
+                }
+              }
+            }
+
+            if (isLong) {
               OutlinedTextField(
-                value = xStr,
-                onValueChange = { xStr = it },
-                label = { Text("X (px)") },
-                modifier = Modifier.weight(1f),
+                value = holdDurationStr,
+                onValueChange = { holdDurationStr = it },
+                label = { Text("Hold Duration (ms)") },
+                placeholder = { Text("750") },
                 singleLine = true,
-              )
-              OutlinedTextField(
-                value = yStr,
-                onValueChange = { yStr = it },
-                label = { Text("Y (px)") },
-                modifier = Modifier.weight(1f),
-                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("long_click_duration_input"),
               )
             }
           }
           ActionType.SCREEN_SWIPE -> {
-            FilledTonalButton(onClick = onOpenGestureStudio, modifier = Modifier.fillMaxWidth()) {
-              Icon(Icons.Filled.TouchApp, contentDescription = null)
-              Spacer(Modifier.width(8.dp))
-              Text("Draw Swipe Path Visually")
+            GestureConfigSection(
+              usePercentage = gestureUsePercentage,
+              onUsePercentageChange = { gestureUsePercentage = it },
+              twoFinger = gestureTwoFinger,
+              onTwoFingerChange = { gestureTwoFinger = it },
+              showTouchLocation = gestureShowTouchLocation,
+              onShowTouchLocationChange = { gestureShowTouchLocation = it },
+              startXStr = xStr,
+              onStartXChange = { xStr = it },
+              startYStr = yStr,
+              onStartYChange = { yStr = it },
+              endXStr = endXStr,
+              onEndXChange = { endXStr = it },
+              endYStr = endYStr,
+              onEndYChange = { endYStr = it },
+              durationStr = textB,
+              onDurationChange = { textB = it },
+              blockUntilComplete = gestureBlockUntilComplete,
+              onBlockUntilCompleteChange = { gestureBlockUntilComplete = it },
+              onOpenGestureStudio = onOpenGestureStudio,
+            )
+          }
+          ActionType.GESTURE_SEQUENCE -> {
+            GestureSequenceConfigSection(
+              usePercentage = seqUsePercentage,
+              onUsePercentageChange = { seqUsePercentage = it },
+              showTouchLocation = seqShowTouchLocation,
+              onShowTouchLocationChange = { seqShowTouchLocation = it },
+              showTouchOverlay = seqShowTouchOverlay,
+              onShowTouchOverlayChange = { seqShowTouchOverlay = it },
+              startXStr = seqStartX,
+              onStartXChange = { seqStartX = it },
+              startYStr = seqStartY,
+              onStartYChange = { seqStartY = it },
+              swipes = seqSwipes,
+              onSwipesChange = { seqSwipes = it },
+              durationStr = seqDurationStr,
+              onDurationChange = { seqDurationStr = it },
+              blockUntilComplete = seqBlockUntilComplete,
+              onBlockUntilCompleteChange = { seqBlockUntilComplete = it },
+            )
+          }
+          ActionType.PINCH_ZOOM -> {
+            PinchZoomConfigSection(
+              usePercentage = pinchUsePercentage,
+              onUsePercentageChange = { pinchUsePercentage = it },
+              showTouchLocation = pinchShowTouchLocation,
+              onShowTouchLocationChange = { pinchShowTouchLocation = it },
+              showTouchOverlay = pinchShowTouchOverlay,
+              onShowTouchOverlayChange = { pinchShowTouchOverlay = it },
+              point1XStr = pinchPoint1X,
+              onPoint1XChange = { pinchPoint1X = it },
+              point1YStr = pinchPoint1Y,
+              onPoint1YChange = { pinchPoint1Y = it },
+              point2XStr = pinchPoint2X,
+              onPoint2XChange = { pinchPoint2X = it },
+              point2YStr = pinchPoint2Y,
+              onPoint2YChange = { pinchPoint2Y = it },
+              zoomIn = pinchZoomIn,
+              onZoomInChange = { pinchZoomIn = it },
+              zoomAmountPercentStr = pinchZoomAmountPercent,
+              onZoomAmountPercentChange = { pinchZoomAmountPercent = it },
+              durationStr = pinchDurationStr,
+              onDurationChange = { pinchDurationStr = it },
+              blockUntilComplete = pinchBlockUntilComplete,
+              onBlockUntilCompleteChange = { pinchBlockUntilComplete = it },
+            )
+          }
+          ActionType.TWO_FINGER_ROTATE -> {
+            TwoFingerRotateConfigSection(
+              usePercentage = rotateUsePercentage,
+              onUsePercentageChange = { rotateUsePercentage = it },
+              showTouchLocation = rotateShowTouchLocation,
+              onShowTouchLocationChange = { rotateShowTouchLocation = it },
+              showTouchOverlay = rotateShowTouchOverlay,
+              onShowTouchOverlayChange = { rotateShowTouchOverlay = it },
+              point1XStr = rotatePoint1X,
+              onPoint1XChange = { rotatePoint1X = it },
+              point1YStr = rotatePoint1Y,
+              onPoint1YChange = { rotatePoint1Y = it },
+              point2XStr = rotatePoint2X,
+              onPoint2XChange = { rotatePoint2X = it },
+              point2YStr = rotatePoint2Y,
+              onPoint2YChange = { rotatePoint2Y = it },
+              rotationDegreesStr = rotateDegreesStr,
+              onRotationDegreesChange = { rotateDegreesStr = it },
+              durationStr = rotateDurationStr,
+              onDurationChange = { rotateDurationStr = it },
+              blockUntilComplete = rotateBlockUntilComplete,
+              onBlockUntilCompleteChange = { rotateBlockUntilComplete = it },
+            )
+          }
+          ActionType.PASTE_TEXT -> {
+            Text(
+              text = "Content Source",
+              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              OutlinedButton(
+                onClick = {
+                  haptics.tick()
+                  pasteUseCustomText = false
+                },
+                modifier = Modifier.weight(1f).testTag("paste_source_clipboard"),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+              ) {
+                Text(
+                  if (!pasteUseCustomText) "• Clipboard Text" else "Clipboard Text",
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              OutlinedButton(
+                onClick = {
+                  haptics.tick()
+                  pasteUseCustomText = true
+                },
+                modifier = Modifier.weight(1f).testTag("paste_source_custom"),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+              ) {
+                Text(
+                  if (pasteUseCustomText) "• Custom Text" else "Custom Text",
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (pasteUseCustomText) {
               OutlinedTextField(
-                value = xStr,
-                onValueChange = { xStr = it },
-                label = { Text("Start X") },
-                modifier = Modifier.weight(1f),
-              )
-              OutlinedTextField(
-                value = yStr,
-                onValueChange = { yStr = it },
-                label = { Text("Start Y") },
-                modifier = Modifier.weight(1f),
+                value = pasteCustomText,
+                onValueChange = { pasteCustomText = it },
+                label = { Text("Custom Text") },
+                placeholder = { Text("Enter text to paste") },
+                minLines = 2,
+                maxLines = 4,
+                modifier = Modifier.fillMaxWidth().testTag("paste_custom_text_input"),
               )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              OutlinedTextField(
-                value = endXStr,
-                onValueChange = { endXStr = it },
-                label = { Text("End X") },
-                modifier = Modifier.weight(1f),
-              )
-              OutlinedTextField(
-                value = endYStr,
-                onValueChange = { endYStr = it },
-                label = { Text("End Y") },
-                modifier = Modifier.weight(1f),
-              )
+            Surface(
+              onClick = {
+                haptics.tick()
+                pasteClearExisting = !pasteClearExisting
+              },
+              shape = RoundedCornerShape(14.dp),
+              color = MaterialTheme.colorScheme.surfaceContainerLow,
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+              modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("paste_clear_existing_row"),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Checkbox(
+                  checked = pasteClearExisting,
+                  onCheckedChange = {
+                    haptics.tick()
+                    pasteClearExisting = it
+                  },
+                  modifier = Modifier.testTag("paste_clear_existing_checkbox"),
+                )
+                Text(
+                  text = "Clear existing content",
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+              }
+            }
+            Text(
+              text = "Paste Target",
+              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              OutlinedButton(
+                onClick = {
+                  haptics.tick()
+                  pasteTargetViewId = false
+                },
+                modifier = Modifier.weight(1f).testTag("paste_target_focus"),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+              ) {
+                Text(
+                  if (!pasteTargetViewId) "• Current Focus" else "Current Focus",
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              OutlinedButton(
+                onClick = {
+                  haptics.tick()
+                  pasteTargetViewId = true
+                },
+                modifier = Modifier.weight(1f).testTag("paste_target_view_id"),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+              ) {
+                Text(
+                  if (pasteTargetViewId) "• View ID" else "View ID",
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
+            if (pasteTargetViewId) {
+              if (!isAccessibilityConnected) {
+                Surface(
+                  shape = RoundedCornerShape(12.dp),
+                  color = MaterialTheme.colorScheme.tertiaryContainer,
+                  modifier = Modifier.fillMaxWidth(),
+                ) {
+                  Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    Text(
+                      text = "Enable PulseMacro Accessibility Service to select a View ID on your mobile screen.",
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    )
+                    OutlinedButton(
+                      onClick = {
+                        haptics.click()
+                        runCatching {
+                          context.startActivity(
+                            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                              addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                          )
+                        }
+                      },
+                      modifier = Modifier.fillMaxWidth(),
+                    ) {
+                      Text("Enable Accessibility Service")
+                    }
+                  }
+                }
+              }
+              FilledTonalButton(
+                enabled = isAccessibilityConnected,
+                onClick = {
+                  launchScreenPicker(PulseAccessibilityService.ScreenCaptureMode.VIEW_ID)
+                },
+                modifier = Modifier.fillMaxWidth().testTag("paste_select_view_id_button"),
+              ) {
+                Icon(Icons.Filled.TouchApp, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                  if (capturedViewId.isBlank()) "Select View ID on Mobile Screen"
+                  else "Re-select View ID on Screen",
+                )
+              }
+              Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth().testTag("paste_captured_view_id_summary"),
+              ) {
+                Column(
+                  modifier = Modifier.padding(12.dp),
+                  verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                  if (capturedViewId.isBlank()) {
+                    Text(
+                      text = "No View ID selected yet",
+                      style = MaterialTheme.typography.labelLarge,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                      text = "Tap the button above, then tap the target input field on your mobile screen.",
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  } else {
+                    Text(
+                      text = capturedViewId.substringAfterLast('/'),
+                      style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                      color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                      text = capturedViewId,
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                }
+              }
             }
           }
+          ActionType.COPY_TEXT,
+          ActionType.CUT_TEXT,
+          ActionType.CLEAR_SELECTION,
+          ActionType.PRESS_ENTER -> Unit
           ActionType.CLICK_NODE_BY_TEXT -> {
             OutlinedTextField(
               value = textA,
@@ -2367,36 +3058,231 @@ private fun ActionConfigDialog(
                 val mode = if (boolOption) "TOGGLE" else "OFF"
                 MacroAction(id, type, "Flashlight $mode", "Mode: $mode", mapOf("mode" to mode))
               }
-              ActionType.SCREEN_TAP ->
+              ActionType.SCREEN_TAP,
+              ActionType.LONG_PRESS,
+              ActionType.CONTEXT_CLICK -> {
+                val isLong = type == ActionType.LONG_PRESS
+                val prefix =
+                  when (type) {
+                    ActionType.LONG_PRESS -> "Long Click"
+                    ActionType.CONTEXT_CLICK -> "Context Click"
+                    else -> "Click"
+                  }
+                val durMs =
+                  if (isLong) (holdDurationStr.toLongOrNull() ?: 750L).coerceIn(450L, 4000L)
+                  else 60L
+                val holdSuffix = if (isLong) " • ${durMs}ms" else ""
+                when (clickMode) {
+                  ClickTargetMode.CURRENT_FOCUS ->
+                    MacroAction(
+                      id,
+                      type,
+                      "$prefix • Current Focus",
+                      "$prefix focused element$holdSuffix",
+                      mapOf("clickMode" to "CURRENT_FOCUS", "durationMs" to durMs.toString()),
+                    )
+                  ClickTargetMode.TEXT_CONTENT ->
+                    MacroAction(
+                      id,
+                      type,
+                      "$prefix '${textA.trim()}'",
+                      "Match text content$holdSuffix",
+                      mapOf(
+                        "clickMode" to "TEXT_CONTENT",
+                        "targetText" to textA.trim(),
+                        "durationMs" to durMs.toString(),
+                      ),
+                    )
+                  ClickTargetMode.XY_LOCATION ->
+                    MacroAction(
+                      id,
+                      type,
+                      "$prefix ($xStr, $yStr)",
+                      "X: $xStr, Y: $yStr • ${durMs}ms",
+                      mapOf(
+                        "clickMode" to "XY_LOCATION",
+                        "x" to xStr,
+                        "y" to yStr,
+                        "durationMs" to durMs.toString(),
+                      ),
+                    )
+                  ClickTargetMode.IDENTIFY_IN_APP -> {
+                    val pkg = appPackage.trim()
+                    val displayApp = appLabel.ifBlank { pkg.substringAfterLast('.') }
+                    val detail =
+                      when {
+                        capturedViewId.isNotBlank() -> "ID: ${capturedViewId.substringAfterLast('/')}"
+                        capturedElementText.isNotBlank() -> "Element: $capturedElementText"
+                        else -> "Focused element"
+                      }
+                    MacroAction(
+                      id,
+                      type,
+                      "$prefix in $displayApp",
+                      "$pkg • $detail$holdSuffix",
+                      mapOf(
+                        "clickMode" to "IDENTIFY_IN_APP",
+                        "appPackage" to pkg,
+                        "targetText" to capturedElementText.trim(),
+                        "viewId" to capturedViewId.trim(),
+                        "durationMs" to durMs.toString(),
+                      ),
+                    )
+                  }
+                  ClickTargetMode.VIEW_ID -> {
+                    val vid = capturedViewId.trim()
+                    MacroAction(
+                      id,
+                      type,
+                      "$prefix ID '${vid.substringAfterLast('/')}'",
+                      "$vid$holdSuffix",
+                      mapOf(
+                        "clickMode" to "VIEW_ID",
+                        "viewId" to vid,
+                        "durationMs" to durMs.toString(),
+                      ),
+                    )
+                  }
+                }
+              }
+              ActionType.COPY_TEXT ->
+                MacroAction(id, type, "Copy", "Copy selected text")
+              ActionType.CUT_TEXT ->
+                MacroAction(id, type, "Cut", "Cut selected text")
+              ActionType.PASTE_TEXT -> {
+                val srcLabel = if (pasteUseCustomText) "Custom Text" else "Clipboard"
+                val targetLabel =
+                  if (pasteTargetViewId) "ID '${capturedViewId.substringAfterLast('/')}'"
+                  else "Current Focus"
+                val clearNote = if (pasteClearExisting) " • Clear first" else ""
                 MacroAction(
                   id,
                   type,
-                  "Tap ($xStr, $yStr)",
-                  "X: $xStr, Y: $yStr • 60ms",
-                  mapOf("x" to xStr, "y" to yStr, "durationMs" to "60"),
-                )
-              ActionType.LONG_PRESS ->
-                MacroAction(
-                  id,
-                  type,
-                  "Long Press ($xStr, $yStr)",
-                  "Hold: 750ms",
-                  mapOf("x" to xStr, "y" to yStr, "durationMs" to "750"),
-                )
-              ActionType.SCREEN_SWIPE ->
-                MacroAction(
-                  id,
-                  type,
-                  "Swipe ($xStr,$yStr) → ($endXStr,$endYStr)",
-                  "Duration: 320ms",
+                  "Paste $srcLabel • $targetLabel",
+                  "${if (pasteUseCustomText) pasteCustomText.trim().take(24) else "Clipboard text"}$clearNote",
                   mapOf(
+                    "pasteSource" to if (pasteUseCustomText) "CUSTOM_TEXT" else "CLIPBOARD",
+                    "customText" to pasteCustomText,
+                    "clearExisting" to pasteClearExisting.toString(),
+                    "pasteTarget" to if (pasteTargetViewId) "VIEW_ID" else "CURRENT_FOCUS",
+                    "viewId" to capturedViewId.trim(),
+                  ),
+                )
+              }
+              ActionType.CLEAR_SELECTION ->
+                MacroAction(id, type, "Clear Selection", "Clear active text selection")
+              ActionType.PRESS_ENTER ->
+                MacroAction(id, type, "Press Enter", "Send Enter / IME submit")
+              ActionType.SCREEN_SWIPE -> {
+                val durMs = (textB.toLongOrNull() ?: 320L).coerceIn(40L, 4000L)
+                val unitLabel = if (gestureUsePercentage) "%" else "px"
+                val fingerLabel = if (gestureTwoFinger) "2-Finger" else "1-Finger"
+                val blockNote = if (gestureBlockUntilComplete) " • Wait" else " • Async"
+                MacroAction(
+                  id,
+                  type,
+                  "$fingerLabel Gesture ($xStr$unitLabel,$yStr$unitLabel) → ($endXStr$unitLabel,$endYStr$unitLabel)",
+                  "Duration: ${durMs}ms$blockNote",
+                  mapOf(
+                    "coordUnit" to if (gestureUsePercentage) "PERCENTAGE" else "PIXELS",
+                    "fingers" to if (gestureTwoFinger) "TWO_FINGER" else "ONE_FINGER",
+                    "showTouchLocation" to gestureShowTouchLocation.toString(),
+                    "blockUntilComplete" to gestureBlockUntilComplete.toString(),
                     "startX" to xStr,
                     "startY" to yStr,
                     "endX" to endXStr,
                     "endY" to endYStr,
-                    "durationMs" to "320",
+                    "durationMs" to durMs.toString(),
                   ),
                 )
+              }
+              ActionType.GESTURE_SEQUENCE -> {
+                val unitLabel = if (seqUsePercentage) "%" else "px"
+                val durMs = (seqDurationStr.toLongOrNull() ?: 320L).coerceIn(40L, 4000L)
+                val swipesEncoded =
+                  seqSwipes.joinToString(";") { pt ->
+                    "${pt.x.ifBlank { "0" }.trim()},${pt.y.ifBlank { "0" }.trim()}"
+                  }
+                val blockNote = if (seqBlockUntilComplete) "Blocking" else "Non-blocking"
+                val swipeCount = seqSwipes.size
+                MacroAction(
+                  id,
+                  type,
+                  "Gesture Sequence ($swipeCount swipe${if (swipeCount == 1) "" else "s"})",
+                  "Start (${seqStartX.ifBlank { "0" }}$unitLabel, ${seqStartY.ifBlank { "0" }}$unitLabel) · ${durMs}ms · $blockNote",
+                  mapOf(
+                    "coordUnit" to if (seqUsePercentage) "PERCENTAGE" else "PIXELS",
+                    "showTouchLocation" to seqShowTouchLocation.toString(),
+                    "showTouchOverlay" to seqShowTouchOverlay.toString(),
+                    "blockUntilComplete" to seqBlockUntilComplete.toString(),
+                    "startX" to seqStartX.ifBlank { "0" }.trim(),
+                    "startY" to seqStartY.ifBlank { "0" }.trim(),
+                    "swipes" to swipesEncoded,
+                    "durationMs" to durMs.toString(),
+                  ),
+                )
+              }
+              ActionType.PINCH_ZOOM -> {
+                val unitLabel = if (pinchUsePercentage) "%" else "px"
+                val zoomAmt =
+                  (pinchZoomAmountPercent.toFloatOrNull() ?: 50f).roundToInt().coerceIn(5, 100)
+                val durMs = (pinchDurationStr.toLongOrNull() ?: 420L).coerceIn(80L, 4000L)
+                val modeLabel = if (pinchZoomIn) "Zoom In" else "Zoom Out"
+                val blockNote = if (pinchBlockUntilComplete) "Blocking" else "Non-blocking"
+                val p1x = pinchPoint1X.ifBlank { "0" }.trim()
+                val p1y = pinchPoint1Y.ifBlank { "0" }.trim()
+                val p2x = pinchPoint2X.ifBlank { "0" }.trim()
+                val p2y = pinchPoint2Y.ifBlank { "0" }.trim()
+                MacroAction(
+                  id,
+                  type,
+                  "Pinch $modeLabel ($zoomAmt%)",
+                  "P1 ($p1x$unitLabel, $p1y$unitLabel) · P2 ($p2x$unitLabel, $p2y$unitLabel) · ${durMs}ms · $blockNote",
+                  mapOf(
+                    "coordUnit" to if (pinchUsePercentage) "PERCENTAGE" else "PIXELS",
+                    "showTouchLocation" to pinchShowTouchLocation.toString(),
+                    "showTouchOverlay" to pinchShowTouchOverlay.toString(),
+                    "point1X" to p1x,
+                    "point1Y" to p1y,
+                    "point2X" to p2x,
+                    "point2Y" to p2y,
+                    "mode" to if (pinchZoomIn) "IN" else "OUT",
+                    "zoomAmountPercent" to zoomAmt.toString(),
+                    "durationMs" to durMs.toString(),
+                    "blockUntilComplete" to pinchBlockUntilComplete.toString(),
+                  ),
+                )
+              }
+              ActionType.TWO_FINGER_ROTATE -> {
+                val unitLabel = if (rotateUsePercentage) "%" else "px"
+                val deg = (rotateDegreesStr.toFloatOrNull() ?: 90f).roundToInt().coerceIn(-360, 360)
+                val durMs = (rotateDurationStr.toLongOrNull() ?: 520L).coerceIn(120L, 4000L)
+                val blockNote = if (rotateBlockUntilComplete) "Blocking" else "Non-blocking"
+                val p1x = rotatePoint1X.ifBlank { "0" }.trim()
+                val p1y = rotatePoint1Y.ifBlank { "0" }.trim()
+                val p2x = rotatePoint2X.ifBlank { "0" }.trim()
+                val p2y = rotatePoint2Y.ifBlank { "0" }.trim()
+                val dirLabel = if (deg >= 0) "CW" else "CCW"
+                MacroAction(
+                  id,
+                  type,
+                  "Rotate ${deg}° ($dirLabel)",
+                  "P1 ($p1x$unitLabel, $p1y$unitLabel) · P2 ($p2x$unitLabel, $p2y$unitLabel) · ${durMs}ms · $blockNote",
+                  mapOf(
+                    "coordUnit" to if (rotateUsePercentage) "PERCENTAGE" else "PIXELS",
+                    "showTouchLocation" to rotateShowTouchLocation.toString(),
+                    "showTouchOverlay" to rotateShowTouchOverlay.toString(),
+                    "point1X" to p1x,
+                    "point1Y" to p1y,
+                    "point2X" to p2x,
+                    "point2Y" to p2y,
+                    "rotationDegrees" to deg.toString(),
+                    "direction" to dirLabel,
+                    "durationMs" to durMs.toString(),
+                    "blockUntilComplete" to rotateBlockUntilComplete.toString(),
+                  ),
+                )
+              }
               ActionType.CLICK_NODE_BY_TEXT ->
                 MacroAction(
                   id,

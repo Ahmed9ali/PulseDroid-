@@ -5,14 +5,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -23,8 +20,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,10 +75,23 @@ fun MacroBlockPickerScreen(
   val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
   var query by rememberSaveable(section) { mutableStateOf(initialQuery) }
-  var selectedActionCategory by rememberSaveable(section) { mutableStateOf("All") }
 
-  val actionCategories =
-    remember { listOf("All") + ActionType.entries.map { it.category }.distinct() }
+  val allowedActions = remember {
+    listOf(
+      ActionType.SCREEN_TAP,
+      ActionType.LONG_PRESS,
+      ActionType.CONTEXT_CLICK,
+      ActionType.COPY_TEXT,
+      ActionType.CUT_TEXT,
+      ActionType.PASTE_TEXT,
+      ActionType.CLEAR_SELECTION,
+      ActionType.SCREEN_SWIPE,
+      ActionType.GESTURE_SEQUENCE,
+      ActionType.PRESS_ENTER,
+      ActionType.PINCH_ZOOM,
+      ActionType.TWO_FINGER_ROTATE,
+    )
+  }
 
   val screenTitle =
     when (section) {
@@ -96,7 +104,7 @@ fun MacroBlockPickerScreen(
     when (section) {
       BlockPickerSection.TRIGGER -> "Choose a Schedule or Manual trigger to start this macro"
       BlockPickerSection.CONSTRAINT -> "Add optional rules that must pass before running"
-      BlockPickerSection.ACTION -> "Choose what happens when this macro runs"
+      BlockPickerSection.ACTION -> "Choose a click, clipboard, input, or gesture action"
     }
 
   val accentColor: Color
@@ -144,55 +152,32 @@ fun MacroBlockPickerScreen(
     Column(
       modifier = Modifier.fillMaxSize().padding(innerPadding),
     ) {
-      OutlinedTextField(
-        value = query,
-        onValueChange = { query = it },
-        placeholder = { Text("Search ${screenTitle.removePrefix("Add ").lowercase()}s...") },
-        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-        trailingIcon = {
-          if (query.isNotEmpty()) {
-            IconButton(onClick = { query = "" }) {
-              Icon(Icons.Filled.Close, contentDescription = "Clear search")
+      if (section != BlockPickerSection.ACTION) {
+        OutlinedTextField(
+          value = query,
+          onValueChange = { query = it },
+          placeholder = { Text("Search ${screenTitle.removePrefix("Add ").lowercase()}s...") },
+          leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+          trailingIcon = {
+            if (query.isNotEmpty()) {
+              IconButton(onClick = { query = "" }) {
+                Icon(Icons.Filled.Close, contentDescription = "Clear search")
+              }
             }
-          }
-        },
-        singleLine = true,
-        shape = RoundedCornerShape(16.dp),
-        modifier =
-          Modifier.fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .testTag("picker_search_input"),
-      )
+          },
+          singleLine = true,
+          shape = RoundedCornerShape(16.dp),
+          modifier =
+            Modifier.fillMaxWidth()
+              .padding(horizontal = 16.dp, vertical = 10.dp)
+              .testTag("picker_search_input"),
+        )
 
-      if (section == BlockPickerSection.ACTION) {
-        LazyRow(
-          contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          items(actionCategories) { cat ->
-            FilterChip(
-              selected = selectedActionCategory == cat,
-              onClick = {
-                haptics.tick()
-                selectedActionCategory = cat
-              },
-              label = { Text(cat) },
-              shape = RoundedCornerShape(999.dp),
-              colors =
-                FilterChipDefaults.filterChipColors(
-                  selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                  selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ),
-            )
-          }
-        }
-        Spacer(Modifier.height(4.dp))
+        HorizontalDivider(
+          thickness = 0.5.dp,
+          color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+        )
       }
-
-      HorizontalDivider(
-        thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-      )
 
       LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -262,19 +247,7 @@ fun MacroBlockPickerScreen(
           }
 
           BlockPickerSection.ACTION -> {
-            val q = query.trim()
-            val matchingActions =
-              ActionType.entries.filter { type ->
-                val matchesCat =
-                  selectedActionCategory == "All" || type.category == selectedActionCategory
-                val matchesQuery =
-                  q.isBlank() ||
-                    type.title.contains(q, ignoreCase = true) ||
-                    type.subtitle.contains(q, ignoreCase = true) ||
-                    type.category.contains(q, ignoreCase = true)
-                matchesCat && matchesQuery
-              }
-            items(items = matchingActions, key = { it.name }) { type ->
+            items(items = allowedActions, key = { it.name }) { type ->
               PickerOptionCard(
                 title = type.title,
                 subtitle = "${type.category} • ${type.subtitle}",

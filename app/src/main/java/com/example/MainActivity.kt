@@ -287,6 +287,7 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                   dest.hasRoute<PulseRoute.MyData>() ||
                   dest.hasRoute<PulseRoute.DefaultDataDetail>() ||
                   dest.hasRoute<PulseRoute.GroupWorkspaceDetail>() ||
+                  dest.hasRoute<PulseRoute.GroupEntriesDetail>() ||
                   dest.hasRoute<PulseRoute.Scripts>()
               } ?: false
             SnackbarHost(
@@ -521,28 +522,36 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                 MyDataScreen(
                   defaultProfiles = workspaceTools.defaultDataProfiles,
                   groupWorkspaces = workspaceTools.groupDataWorkspaces,
-                  onOpenDefaultProfile = { profileId ->
-                    navController.navigate(PulseRoute.DefaultDataDetail(profileId))
-                  },
-                  onOpenGroupWorkspace = { workspaceId ->
-                    navController.navigate(PulseRoute.GroupWorkspaceDetail(workspaceId))
-                  },
-                  onCreateDefaultProfile = { profileName ->
-                    viewModel.createDefaultDataProfile(profileName) { created ->
+                  onGenerateNow = {
+                    viewModel.generateDataProfileNow { created ->
                       navController.navigate(PulseRoute.DefaultDataDetail(created.id))
                     }
                   },
-                  onRenameDefaultProfile = viewModel::renameDefaultDataProfile,
-                  onDeleteDefaultProfile = viewModel::deleteDefaultDataProfile,
-                  onCreateGroupWorkspace = { workspaceName ->
-                    viewModel.createGroupWorkspace(workspaceName) { created ->
-                      navController.navigate(PulseRoute.GroupWorkspaceDetail(created.id))
+                  onUploadFileContent = { fileName, rawText ->
+                    viewModel.importUploadedFile(fileName, rawText) { workspaceId, groupId ->
+                      navController.navigate(
+                        PulseRoute.GroupEntriesDetail(
+                          workspaceId = workspaceId,
+                          groupId = groupId,
+                        )
+                      )
                     }
                   },
-                  onRenameGroupWorkspace = viewModel::renameGroupWorkspace,
-                  onDeleteGroupWorkspace = viewModel::deleteGroupWorkspace,
-                  onExportJson = viewModel::exportMyDataJson,
-                  onImportJson = viewModel::importMyDataJson,
+                  onOpenDefaultProfile = { profileId ->
+                    navController.navigate(PulseRoute.DefaultDataDetail(profileId))
+                  },
+                  onRenameDefaultProfile = viewModel::renameDefaultDataProfile,
+                  onDeleteDefaultProfile = viewModel::deleteDefaultDataProfile,
+                  onOpenUploadedFile = { workspaceId, groupId ->
+                    navController.navigate(
+                      PulseRoute.GroupEntriesDetail(
+                        workspaceId = workspaceId,
+                        groupId = groupId,
+                      )
+                    )
+                  },
+                  onRenameUploadedFile = viewModel::renameDataGroup,
+                  onDeleteUploadedFile = viewModel::deleteDataGroup,
                   onNotifyMessage = viewModel::showMessage,
                   onBack = { navController.popBackStack() },
                 )

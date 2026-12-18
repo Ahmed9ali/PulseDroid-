@@ -195,9 +195,29 @@ class AutomationEngine(
         expected == actual
       }
       TriggerType.TIME_INTERVAL -> {
-        val elapsedMinutes = payload["elapsedMinutes"]?.toIntOrNull() ?: return true
-        val target = (trigger.params["intervalMinutes"]?.toIntOrNull() ?: 60).coerceAtLeast(1)
-        elapsedMinutes % target == 0
+        val targetHour = trigger.params["hour"]?.toIntOrNull()
+        val targetMinute = trigger.params["minute"]?.toIntOrNull()
+        val targetSecond = trigger.params["second"]?.toIntOrNull() ?: 0
+        val isClockSchedule =
+          trigger.params["scheduleMode"] == "CLOCK" || (targetHour != null && targetMinute != null)
+        if (isClockSchedule) {
+          if (payload["scheduleMode"] != "CLOCK") return false
+          val nowHour = payload["hour"]?.toIntOrNull() ?: return false
+          val nowMinute = payload["minute"]?.toIntOrNull() ?: return false
+          val nowSecond = payload["second"]?.toIntOrNull() ?: 0
+          nowHour == (targetHour ?: 0) &&
+            nowMinute == (targetMinute ?: 0) &&
+            nowSecond == targetSecond
+        } else {
+          if (payload["scheduleMode"] == "CLOCK") return false
+          val elapsedMinutes = payload["elapsedMinutes"]?.toIntOrNull() ?: return true
+          val target =
+            (trigger.params["intervalMinutes"]?.toIntOrNull()
+                ?: trigger.params["minutes"]?.toIntOrNull()
+                ?: 60)
+              .coerceAtLeast(1)
+          elapsedMinutes % target == 0
+        }
       }
       TriggerType.SHAKE_DEVICE, TriggerType.MANUAL_QUICK -> true
     }
