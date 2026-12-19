@@ -29,13 +29,24 @@ class PulseApplication : Application() {
   val actionExecutor: SystemActionExecutor by lazy { SystemActionExecutor(this) }
   val actionRecorder: ActionRecorderEngine by lazy { ActionRecorderEngine() }
   val automationEngine: AutomationEngine by lazy {
-    AutomationEngine(macroRepository, actionExecutor, workspaceToolsRepository)
+    AutomationEngine(
+      repository = macroRepository,
+      executor = actionExecutor,
+      workspaceToolsRepository = workspaceToolsRepository,
+      accountAccessCheck = { accountRepository.hasProAccess() },
+    )
   }
 
   override fun onCreate() {
     super.onCreate()
     com.example.engine.ShizukuBridge.init(this)
     actionExecutor.ensureNotificationChannels()
-    appScope.launch { macroRepository.ensureSeeded() }
+    appScope.launch {
+      accountRepository.ensureTrialInitialized()
+      macroRepository.ensureSeeded()
+    }
+    appScope.launch {
+      accountRepository.accountFlow.collect {}
+    }
   }
 }

@@ -43,6 +43,35 @@ class ScheduledRunReceiver : BroadcastReceiver() {
         }
       val enabledAfter = if (item.frequency == ScheduleFrequency.ONCE) false else item.isEnabled
 
+      // Enforce Pro / active free-trial gate for unattended scheduled runs
+      if (!app.accountRepository.hasProAccess(nowMs)) {
+        val reason = "2-day free trial ended — PulseDroid Pro required"
+        app.workspaceToolsRepository.updateScheduleOutcome(
+          scheduleId = item.id,
+          isEnabled = enabledAfter,
+          nextTriggerAtMs = nextTrigger,
+          lastRunAtMs = nowMs,
+          lastResult = "Skipped: PulseDroid Pro required",
+        )
+        GlobalRunLock.postAlertNotification(
+          context = app,
+          notificationId = GlobalRunLock.SCHEDULE_ALERT_NOTIFICATION_ID,
+          title = "Schedule paused: ${item.name}",
+          body = "Your 2-day free trial ended. Unlock PulseDroid Pro to resume.",
+        )
+        app.macroRepository.logExecution(
+          ExecutionLog(
+            macroId = null,
+            macroName = "Schedule: ${item.name}",
+            triggerSummary = "Pro Required",
+            status = ExecutionStatus.SKIPPED_CONSTRAINT,
+            durationMs = 0L,
+            details = reason,
+          )
+        )
+        return
+      }
+
       // Pre-flight readiness checks
       val preflight = SchedulePreflightChecker.evaluate(app)
       if (!preflight.canRunUnattended) {

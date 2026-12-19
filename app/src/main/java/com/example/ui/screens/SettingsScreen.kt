@@ -25,7 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccessibilityNew
-import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ColorLens
@@ -198,7 +198,7 @@ fun SettingsScreen(
       verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SettingsGroupLabel("Account")
+        SettingsGroupLabel("Subscription")
         SegmentedListItem(
           onClick = {
             haptics.click()
@@ -209,16 +209,16 @@ fun SettingsScreen(
           modifier = Modifier.testTag("settings_account_item"),
           leadingContent = {
             SettingsLeadingIcon(
-              icon = Icons.Filled.AccountCircle,
-              active = account.hasAccount || account.isPremium,
+              icon = Icons.Filled.WorkspacePremium,
+              active = account.isPremium,
             )
           },
           supportingContent = {
             val statusSummary =
-              if (account.hasAccount) {
-                "${account.fullName} • ${account.status(nowMs).badgeText}"
+              if (account.isPremium) {
+                account.premiumPackageLabel ?: "All Pro features unlocked"
               } else {
-                "Create account • ${account.formattedTrialCountdown(nowMs)}"
+                account.formattedTrialCountdown(nowMs)
               }
             Text(
               text = statusSummary,
@@ -233,18 +233,18 @@ fun SettingsScreen(
             ) {
               StatusBadge(
                 isGranted = account.isPremium || !account.isTrialExpired(nowMs),
-                activeText = if (account.isPremium) "Pro" else "2-Day Free",
+                activeText = if (account.isPremium) "Pro" else "Free Trial",
                 pendingText = "Expired",
               )
               Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = "Open Manage Account",
+                contentDescription = "Open PulseDroid Pro",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
           },
         ) {
-          Text("Manage Account")
+          Text("PulseDroid Pro")
         }
       }
 

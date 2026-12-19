@@ -44,17 +44,50 @@ class MainActivitySmokeTest {
   @Test
   fun launchesAndNavigatesAllTabsIncludingRecorderAndAccountFlow() {
     composeRule.waitForIdle()
+    composeRule.waitUntil(timeoutMillis = 5_000) {
+      composeRule
+        .onAllNodes(hasTestTag("onboarding_screen"))
+        .fetchSemanticsNodes()
+        .isNotEmpty()
+    }
+    composeRule.onNodeWithTag("onboarding_screen").assertIsDisplayed()
+    composeRule.onNodeWithTag("onboarding_next_button").assertIsDisplayed().performClick()
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("onboarding_skip_button").assertIsDisplayed().performClick()
+    composeRule.waitUntil(timeoutMillis = 5_000) {
+      composeRule
+        .onAllNodes(hasTestTag("onboarding_subscribe_button"))
+        .fetchSemanticsNodes()
+        .isNotEmpty()
+    }
+    composeRule.onNodeWithTag("onboarding_subscribe_button").assertIsDisplayed()
+    composeRule.onNodeWithTag("onboarding_plan_MONTHLY").performScrollTo().performClick()
+    composeRule.onNodeWithTag("onboarding_plan_LIFETIME").performScrollTo().performClick()
+    composeRule.onNodeWithTag("onboarding_continue_free_button").assertIsDisplayed().performClick()
+    composeRule.waitUntil(timeoutMillis = 5_000) {
+      composeRule
+        .onAllNodes(hasTestTag("account_summary_card"))
+        .fetchSemanticsNodes()
+        .isNotEmpty()
+    }
     composeRule.onNodeWithText("PulseDroid").assertIsDisplayed()
     composeRule.onNodeWithText("Home").assertIsDisplayed()
     composeRule.onNodeWithTag("appbar_accessibility_button").assertIsDisplayed()
     composeRule.onNodeWithTag("account_summary_card").assertIsDisplayed().performClick()
     composeRule.waitForIdle()
 
-    composeRule.onNodeWithTag("simulate_expiry_button").performScrollTo().performClick()
+    composeRule.onNodeWithTag("pro_subscription_screen").assertIsDisplayed()
+    composeRule.onNodeWithTag("plan_card_MONTHLY").performScrollTo().performClick()
     composeRule.waitForIdle()
-    composeRule.onNodeWithTag("purchase_premium_button").performScrollTo().performClick()
+    composeRule.onNodeWithTag("plan_card_LIFETIME").performScrollTo().performClick()
     composeRule.waitForIdle()
-
+    composeRule.onNodeWithTag("purchase_premium_button").assertIsDisplayed().performClick()
+    composeRule.waitUntil(timeoutMillis = 5_000) {
+      composeRule
+        .onAllNodes(hasTestTag("account_summary_card"))
+        .fetchSemanticsNodes()
+        .isEmpty()
+    }
     composeRule.onNodeWithTag("account_summary_card").assertDoesNotExist()
     composeRule.onNodeWithTag("home_add_macro_card").assertIsDisplayed()
     composeRule.onNodeWithTag("home_my_data_card").assertIsDisplayed()

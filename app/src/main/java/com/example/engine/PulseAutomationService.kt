@@ -220,22 +220,24 @@ class PulseAutomationService : Service(), SensorEventListener {
               activeClockTargets.contains(Triple(hour, minute, second))
           ) {
             lastClockDispatchKey = key
-            val formatted = formatScheduleTime12h(hour, minute, second)
-            app.automationEngine.dispatchTrigger(
-              TriggerType.TIME_INTERVAL,
-              mapOf(
-                "scheduleMode" to "CLOCK",
-                "hour" to hour.toString(),
-                "minute" to minute.toString(),
-                "second" to second.toString(),
-              ),
-              "Clock Schedule ($formatted)",
-            )
+            if (app.accountRepository.hasCachedProAccess(nowMs)) {
+              val formatted = formatScheduleTime12h(hour, minute, second)
+              app.automationEngine.dispatchTrigger(
+                TriggerType.TIME_INTERVAL,
+                mapOf(
+                  "scheduleMode" to "CLOCK",
+                  "hour" to hour.toString(),
+                  "minute" to minute.toString(),
+                  "second" to second.toString(),
+                ),
+                "Clock Schedule ($formatted)",
+              )
+            }
           }
           if (minute != lastMinuteChecked) {
             lastMinuteChecked = minute
             elapsedMinutes += 1
-            if (hasLegacyIntervalTriggers) {
+            if (hasLegacyIntervalTriggers && app.accountRepository.hasCachedProAccess(nowMs)) {
               app.automationEngine.dispatchTrigger(
                 TriggerType.TIME_INTERVAL,
                 mapOf("elapsedMinutes" to elapsedMinutes.toString()),
@@ -309,7 +311,7 @@ class PulseAutomationService : Service(), SensorEventListener {
   private fun buildNotification(activeCount: Int) =
     NotificationCompat.Builder(this, SystemActionExecutor.CHANNEL_ENGINE)
       .setSmallIcon(R.drawable.ic_launcher_foreground)
-      .setContentTitle("PulseMacro Engine Active")
+      .setContentTitle("PulseDroid Engine Active")
       .setContentText("Monitoring $activeCount armed automation macro(s)")
       .setOngoing(true)
       .setContentIntent(

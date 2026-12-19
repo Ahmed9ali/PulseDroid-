@@ -76,6 +76,11 @@ class PulseAccessibilityService : AccessibilityService() {
         !app.actionRecorder.isPaused.value &&
         isExternalApp
     ) {
+      if (!app.accountRepository.hasCachedProAccess()) {
+        app.actionRecorder.stopRecording()
+        hideRecordingHud()
+        return
+      }
       captureAccessibilityRecording(event, pkg.orEmpty(), app.actionRecorder)
     }
     when (event.eventType) {

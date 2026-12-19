@@ -25,6 +25,7 @@ data class UserPreferences(
   val hapticsEnabled: Boolean = true,
   val backgroundEngineEnabled: Boolean = true,
   val shakeSensitivity: Float = 14.5f,
+  val onboardingCompleted: Boolean = false,
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -34,6 +35,7 @@ class UserPreferencesRepository(private val context: Context) {
     val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
     val BACKGROUND_ENGINE_ENABLED = booleanPreferencesKey("background_engine_enabled")
     val SHAKE_SENSITIVITY = floatPreferencesKey("shake_sensitivity")
+    val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
   }
 
   val preferences: Flow<UserPreferences> =
@@ -47,6 +49,7 @@ class UserPreferencesRepository(private val context: Context) {
         hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
         backgroundEngineEnabled = prefs[Keys.BACKGROUND_ENGINE_ENABLED] ?: true,
         shakeSensitivity = prefs[Keys.SHAKE_SENSITIVITY] ?: 14.5f,
+        onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
       )
     }
 
@@ -68,5 +71,9 @@ class UserPreferencesRepository(private val context: Context) {
 
   suspend fun setShakeSensitivity(sensitivity: Float) {
     context.dataStore.edit { it[Keys.SHAKE_SENSITIVITY] = sensitivity }
+  }
+
+  suspend fun setOnboardingCompleted(completed: Boolean) {
+    context.dataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
   }
 }

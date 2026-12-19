@@ -33,6 +33,7 @@ class AutomationEngine(
   private val repository: MacroRepository,
   val executor: SystemActionExecutor,
   private val workspaceToolsRepository: WorkspaceToolsRepository? = null,
+  private val accountAccessCheck: suspend () -> Boolean = { true },
 ) {
   val scriptInterpreter = PulseScriptInterpreter(executor)
   private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -56,6 +57,7 @@ class AutomationEngine(
     summary: String = type.title,
   ) {
     engineScope.launch {
+      if (!accountAccessCheck()) return@launch
       val enabled = repository.getEnabledMacros()
       val matching = enabled.filter { macro -> macro.triggers.any { matchesTrigger(it, type, payload) } }
       for (macro in matching) {
@@ -79,6 +81,20 @@ class AutomationEngine(
     runMutex.withLock {
       val startedAt = System.currentTimeMillis()
       val ctx = executor.appContext
+      if (!accountAccessCheck()) {
+        val blockedLog =
+          ExecutionLog(
+            macroId = macro.id,
+            macroName = macro.name,
+            triggerSummary = triggerSummary,
+            status = ExecutionStatus.SKIPPED_CONSTRAINT,
+            durationMs = 0L,
+            details = "Blocked: 2-day free trial ended — PulseDroid Pro required",
+          )
+        repository.logExecution(blockedLog)
+        _lastRunOutcome.value = blockedLog
+        return blockedLog
+      }
       if (!GlobalRunLock.tryAcquire("macro_engine", macro.name) { requestStopActiveRun() }) {
         val busyLabel = GlobalRunLock.currentLabel() ?: "another run"
         val busyLog =

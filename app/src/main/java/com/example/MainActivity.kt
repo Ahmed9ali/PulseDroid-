@@ -114,6 +114,7 @@ import com.example.ui.screens.MacroEditorScreen
 import com.example.ui.screens.MacroLibraryScreen
 import com.example.ui.screens.MacrosScreen
 import com.example.ui.screens.MyDataScreen
+import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.SchedulesScreen
 import com.example.ui.screens.ScriptsScreen
 import com.example.ui.screens.SettingsScreen
@@ -236,6 +237,7 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
   val otpListenerEnabled by viewModel.otpListenerEnabled.collectAsStateWithLifecycle()
   val recorderSandboxText by viewModel.recorderSandboxText.collectAsStateWithLifecycle()
   val accountProfile by viewModel.accountProfile.collectAsStateWithLifecycle()
+  val onboardingCompleted by viewModel.onboardingCompleted.collectAsStateWithLifecycle()
   val nowMs by viewModel.nowMs.collectAsStateWithLifecycle()
   val showAccountSheet by viewModel.showAccountSheet.collectAsStateWithLifecycle()
   val workspaceTools by viewModel.workspaceTools.collectAsStateWithLifecycle()
@@ -253,8 +255,9 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
       viewModel.refreshDiagnostics()
     }
 
-  LaunchedEffect(Unit) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+  LaunchedEffect(onboardingCompleted) {
+    if (onboardingCompleted == true &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
           PackageManager.PERMISSION_GRANTED
     ) {
@@ -281,6 +284,20 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
 
   PulseMacroTheme(themeMode = prefs.themeMode, dynamicColor = prefs.dynamicColor) {
     CompositionLocalProvider(LocalHapticEngine provides haptics) {
+      when (onboardingCompleted) {
+        null -> {
+          Box(
+            modifier =
+              Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+          )
+        }
+        false -> {
+          OnboardingScreen(
+            onContinueFreeTrial = viewModel::completeOnboardingWithTrial,
+            onPurchasePro = viewModel::completeOnboardingWithPro,
+          )
+        }
+        true -> {
       val navController = rememberNavController()
       val navBackStackEntry by navController.currentBackStackEntryAsState()
       val currentDestination = navBackStackEntry?.destination
@@ -460,8 +477,13 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                       DashboardTool.ADD_MACRO -> openCreateMacro()
                       DashboardTool.MY_DATA -> navController.navigate(PulseRoute.MyData)
                       DashboardTool.MY_SCRIPTS -> navController.navigate(PulseRoute.Scripts)
-                      DashboardTool.ACTION_RECORDER ->
-                        navController.navigate(PulseRoute.Recorder(returnToEditor = false))
+                      DashboardTool.ACTION_RECORDER -> {
+                        if (accountProfile.isTrialExpired(nowMs)) {
+                          viewModel.openAccountSheet()
+                        } else {
+                          navController.navigate(PulseRoute.Recorder(returnToEditor = false))
+                        }
+                      }
                       DashboardTool.LOGS -> navController.navigate(PulseRoute.Logs)
                       else -> viewModel.openToolSheet(tool)
                     }
@@ -1032,11 +1054,7 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
           AccountAndPremiumSheet(
             account = accountProfile,
             nowMs = nowMs,
-            onCreateOrUpdateAccount = viewModel::createOrUpdateAccount,
             onPurchasePremium = viewModel::purchasePremium,
-            onSimulateTrialExpired = viewModel::simulateTrialExpired,
-            onResetTrial = viewModel::resetTwoDayTrial,
-            onSignOut = viewModel::signOutAccount,
             onDismiss = viewModel::dismissAccountSheet,
           )
         }
@@ -1168,6 +1186,8 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
           DashboardTool.MY_SCRIPTS,
           null -> Unit
         }
+        }
+      }
       }
     }
   }

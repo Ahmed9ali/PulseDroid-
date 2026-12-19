@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.accountDataStore: DataStore<Preferences> by
@@ -21,15 +22,33 @@ enum class AccountRoleType(val label: String, val subtitle: String) {
   POWER_USER("Power Developer", "Screen action recorder, UI taps & PulseScript"),
 }
 
-enum class PremiumPackage(val title: String, val price: String, val description: String) {
-  MONTHLY("Monthly Pro", "$2.99 / mo", "Flexible monthly access to all macros, scripts & recorder"),
-  LIFETIME("Lifetime Pro", "$9.99 once", "One-time purchase — unlock PulseMacro Pro forever"),
+enum class PremiumPackage(
+  val title: String,
+  val price: String,
+  val billingCycle: String,
+  val description: String,
+  val badge: String? = null,
+) {
+  LIFETIME(
+    title = "Lifetime Pro",
+    price = "$9.99",
+    billingCycle = "one-time",
+    description = "Pay once, own PulseDroid Pro forever",
+    badge = "BEST VALUE",
+  ),
+  MONTHLY(
+    title = "Monthly Pro",
+    price = "$2.99",
+    billingCycle = "/ month",
+    description = "Flexible monthly access, cancel anytime",
+    badge = null,
+  ),
 }
 
 enum class AccountPlanStatus(val badgeText: String) {
   FREE_TRIAL("2-Day Free Trial"),
-  TRIAL_EXPIRED("Premium Required"),
-  PREMIUM("Premium Pro"),
+  TRIAL_EXPIRED("Trial Expired"),
+  PREMIUM("Pro Active"),
 }
 
 data class AccountProfile(
@@ -91,6 +110,8 @@ class AccountRepository(private val context: Context) {
     val PREMIUM_PURCHASED_AT = longPreferencesKey("premium_purchased_at")
   }
 
+  @Volatile private var cachedProfile: AccountProfile? = null
+
   val accountFlow: Flow<AccountProfile> =
     context.accountDataStore.data.map { prefs ->
       val now = System.currentTimeMillis()
@@ -106,8 +127,14 @@ class AccountRepository(private val context: Context) {
         isPremium = prefs[Keys.IS_PREMIUM] ?: false,
         premiumPackageLabel = prefs[Keys.PREMIUM_PACKAGE],
         premiumPurchasedAtMs = prefs[Keys.PREMIUM_PURCHASED_AT],
-      )
+      ).also { cachedProfile = it }
     }
+
+  suspend fun hasProAccess(nowMs: Long = System.currentTimeMillis()): Boolean =
+    !accountFlow.first().isTrialExpired(nowMs)
+
+  fun hasCachedProAccess(nowMs: Long = System.currentTimeMillis()): Boolean =
+    cachedProfile?.let { !it.isTrialExpired(nowMs) } ?: true
 
   suspend fun ensureTrialInitialized() {
     context.accountDataStore.edit { prefs ->
@@ -122,7 +149,7 @@ class AccountRepository(private val context: Context) {
     email: String,
     roleType: AccountRoleType,
   ) {
-    val cleanName = fullName.trim().ifBlank { "PulseMacro User" }
+    val cleanName = fullName.trim().ifBlank { "PulseDroid User" }
     val cleanEmail = email.trim()
     context.accountDataStore.edit { prefs ->
       val hadAccount = prefs[Keys.HAS_ACCOUNT] ?: false
@@ -140,10 +167,10 @@ class AccountRepository(private val context: Context) {
     context.accountDataStore.edit { prefs ->
       prefs[Keys.HAS_ACCOUNT] = true
       if ((prefs[Keys.FULL_NAME] ?: "").isBlank()) {
-        prefs[Keys.FULL_NAME] = "PulseMacro Pro Member"
+        prefs[Keys.FULL_NAME] = "PulseDroid Pro Member"
       }
       prefs[Keys.IS_PREMIUM] = true
-      prefs[Keys.PREMIUM_PACKAGE] = "${pkg.title} (${pkg.price})"
+      prefs[Keys.PREMIUM_PACKAGE] = "${pkg.title} • ${pkg.price} ${pkg.billingCycle}"
       prefs[Keys.PREMIUM_PURCHASED_AT] = System.currentTimeMillis()
     }
   }

@@ -152,6 +152,15 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
       UserPreferences(),
     )
 
+  val onboardingCompleted: StateFlow<Boolean?> =
+    prefsRepo.preferences
+      .map<UserPreferences, Boolean?> { it.onboardingCompleted }
+      .stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        null,
+      )
+
   val accountProfile: StateFlow<AccountProfile> =
     accountRepo.accountFlow.stateIn(
       viewModelScope,
@@ -230,13 +239,24 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
       toolsRepo.ensureSeeded()
       prefsRepo.preferences.collect { prefs ->
         if (prefs.backgroundEngineEnabled && !PulseAutomationService.isRunning.value) {
-          runCatching { PulseAutomationService.start(app) }
+          if (accountRepo.hasProAccess()) {
+            runCatching { PulseAutomationService.start(app) }
+          }
         }
       }
     }
     viewModelScope.launch {
       while (isActive) {
-        _nowMs.value = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        _nowMs.value = now
+        if (accountProfile.value.isTrialExpired(now)) {
+          if (app.actionRecorder.isRecording.value) {
+            stopActionRecording()
+          }
+          if (app.actionRecorder.isReplaying.value) {
+            stopRecordingReplay()
+          }
+        }
         delay(30_000L)
       }
     }
@@ -285,6 +305,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun toggleMacro(macro: Macro, enabled: Boolean) {
+    if (enabled && !requireActiveTrialOrPremium()) return
     viewModelScope.launch { repository.toggleMacro(macro.id, enabled) }
   }
 
@@ -299,6 +320,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun setAllMacrosEnabled(enabled: Boolean) {
+    if (enabled && !requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       repository.setAllMacrosEnabled(enabled)
       _snackbarMessage.value =
@@ -311,7 +333,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
     _nowMs.value = now
     if (accountProfile.value.isTrialExpired(now)) {
       _showAccountSheet.value = true
-      _snackbarMessage.value = "2-day free trial ended — purchase Premium to continue"
+      _snackbarMessage.value = "Your 2-day free trial ended — unlock PulseDroid Pro to continue"
       return false
     }
     return true
@@ -326,6 +348,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun saveMacro(macro: Macro, onSaved: (Long) -> Unit = {}) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       val id = repository.saveMacro(macro)
       onSaved(id)
@@ -333,6 +356,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun duplicateMacro(macro: Macro) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       repository.duplicateMacro(macro)
       _snackbarMessage.value = "Duplicated '${macro.name}'"
@@ -349,6 +373,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   suspend fun getMacro(id: Long): Macro? = repository.getMacroById(id)
 
   fun saveScript(script: CustomScript, onSaved: (Long) -> Unit = {}) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       val id = repository.saveScript(script)
       onSaved(id)
@@ -400,11 +425,13 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun startActionRecording(clearPrevious: Boolean = false) {
+    if (!requireActiveTrialOrPremium()) return
     app.actionRecorder.startRecording(clearPrevious)
     _snackbarMessage.value = "Action recording started — interact anywhere"
   }
 
   fun startRecordingInApp(packageName: String) {
+    if (!requireActiveTrialOrPremium()) return
     val launched =
       PulseAccessibilityService.launchAppAndRecord(
         context = app,
@@ -501,6 +528,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
     normEndX: Float? = null,
     normEndY: Float? = null,
   ) {
+    if (!requireActiveTrialOrPremium()) return
     app.actionRecorder.recordStep(
       kind = kind,
       label = label,
@@ -558,6 +586,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun saveRecordingAsMacro(name: String, onSaved: (Long) -> Unit = {}) {
+    if (!requireActiveTrialOrPremium()) return
     val macro = app.actionRecorder.buildMacroFromRecording(name)
     app.actionRecorder.finishSaving()
     PulseAccessibilityService.instance?.hideRecordingHud()
@@ -700,6 +729,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun rerunFailedRowsOnly() {
+    if (!requireActiveTrialOrPremium()) return
     val lastCfg = app.actionRecorder.lastRepeatConfig.value ?: return
     val failedIndices =
       app.actionRecorder.rowResults.value.filter { !it.succeeded }.map { it.rowIndex }.distinct()
@@ -787,6 +817,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   // Phase 2: Data Table CRUD
 
   fun createDataTable(name: String, columns: List<String>, onCreated: (DataTableItem) -> Unit) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       val created = toolsRepo.createDataTable(name, columns)
       _snackbarMessage.value = "Created table '${created.name}'"
@@ -795,6 +826,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun importDataTableFromCsv(name: String, rawText: String, onCreated: (DataTableItem) -> Unit) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       val parsed = CsvTableParser.parseToTable(name, rawText, hasHeader = true)
       if (parsed == null) {
@@ -827,6 +859,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun upsertDataTableRow(tableId: String, rowId: String?, cells: Map<String, String>) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch { toolsRepo.upsertDataTableRow(tableId, rowId, cells) }
   }
 
@@ -835,10 +868,12 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun appendDataTableRows(tableId: String, rows: List<DataTableRow>, replaceExisting: Boolean) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch { toolsRepo.appendDataTableRows(tableId, rows, replaceExisting) }
   }
 
   fun appendGeneratedTableRows(tableId: String, count: Int) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       toolsRepo.appendGeneratedTableRows(tableId, count)
       _snackbarMessage.value = "Generated $count row(s)"
@@ -853,6 +888,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
 
   fun importMacros(macros: List<Macro>) {
     if (macros.isEmpty()) return
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       macros.forEach { m ->
         repository.saveMacro(m.copy(id = 0L))
@@ -876,11 +912,31 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
     viewModelScope.launch { prefsRepo.setDynamicColor(enabled) }
   }
 
+  fun completeOnboardingWithTrial() {
+    viewModelScope.launch {
+      accountRepo.ensureTrialInitialized()
+      prefsRepo.setOnboardingCompleted(true)
+      _nowMs.value = System.currentTimeMillis()
+      _showAccountSheet.value = false
+    }
+  }
+
+  fun completeOnboardingWithPro(pkg: PremiumPackage) {
+    viewModelScope.launch {
+      accountRepo.purchasePremium(pkg)
+      prefsRepo.setOnboardingCompleted(true)
+      _nowMs.value = System.currentTimeMillis()
+      _showAccountSheet.value = false
+      _snackbarMessage.value = "Welcome to PulseDroid Pro • ${pkg.title} unlocked!"
+    }
+  }
+
   fun setHapticsEnabled(enabled: Boolean) {
     viewModelScope.launch { prefsRepo.setHapticsEnabled(enabled) }
   }
 
   fun setBackgroundEngineEnabled(enabled: Boolean) {
+    if (enabled && !requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       prefsRepo.setBackgroundEngineEnabled(enabled)
       if (enabled) {
@@ -896,6 +952,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun testScreenTap(x: Float, y: Float, durationMs: Long) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       val outcome = app.actionExecutor.performTap(x, y, durationMs)
       _snackbarMessage.value = outcome.message
@@ -903,6 +960,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun testScreenSwipe(sx: Float, sy: Float, ex: Float, ey: Float, durationMs: Long) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       val outcome = app.actionExecutor.performSwipe(sx, sy, ex, ey, durationMs)
       _snackbarMessage.value = outcome.message
@@ -980,6 +1038,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun importMacrosFromJson(rawJson: String): Boolean {
+    if (!requireActiveTrialOrPremium()) return false
     val trimmed = rawJson.trim()
     if (trimmed.isBlank()) {
       _snackbarMessage.value = "Paste or select macro JSON to import"
@@ -1011,6 +1070,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun addActionBlock(name: String, description: String) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       val defaultActions =
         listOf(
@@ -1160,6 +1220,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun previewNotificationBar() {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       val cfg = workspaceTools.value.notificationBar
       val activeLabels = cfg.slots.filter { it.isEnabled }.joinToString(" • ") { it.label }
@@ -1198,6 +1259,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun addRemoteCommand(name: String, key: String, targetMacroName: String) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       toolsRepo.addRemoteCommand(name, key, targetMacroName)
       _snackbarMessage.value = "Created remote trigger '${name.trim().ifBlank { "Remote Trigger" }}'"
@@ -1250,6 +1312,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun addWidgetTile(title: String, macroName: String, styleLabel: String) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       toolsRepo.addWidgetTile(title, macroName, styleLabel)
       _snackbarMessage.value = "Added widget tile '${title.trim().ifBlank { "Macro Tile" }}'"
@@ -1288,6 +1351,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun installSharedScene(scene: SharedSceneItem) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       val macro =
         Macro(
@@ -1339,6 +1403,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun shareMacroAsScene(macro: Macro) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       toolsRepo.addSharedScene(
         title = macro.name,
@@ -1351,6 +1416,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun useTemplate(template: MacroTemplateItem, onInstalled: ((Long) -> Unit)? = null) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       val macro =
         Macro(
@@ -1386,6 +1452,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
     category: MacroCategory,
     authorName: String,
   ) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       toolsRepo.uploadMacroAsTemplate(
         macro = macro,
@@ -1411,6 +1478,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun createDefaultDataProfile(name: String, onCreated: (DefaultDataProfile) -> Unit) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       val created = toolsRepo.createDefaultDataProfile(name)
       onCreated(created)
@@ -1429,6 +1497,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun generateAllDefaultDataFields(profileId: String) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       toolsRepo.generateAllDefaultDataFields(profileId)
       _snackbarMessage.value = "Generated all profile fields"
@@ -1436,6 +1505,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun generateDataProfileNow(onCreated: (DefaultDataProfile) -> Unit) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       val nextIndex = workspaceTools.value.defaultDataProfiles.size + 1
       val created = toolsRepo.createGeneratedDataProfileNow("Generated Profile $nextIndex")
@@ -1449,6 +1519,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
     rawText: String,
     onCreated: (workspaceId: String, groupId: String) -> Unit,
   ) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       val trimmed = rawText.trim()
       if (trimmed.isBlank()) {
@@ -1589,6 +1660,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun createGroupWorkspace(name: String, onCreated: (GroupDataWorkspace) -> Unit) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       val created = toolsRepo.createGroupWorkspace(name)
       onCreated(created)
@@ -1607,6 +1679,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun createDataGroup(workspaceId: String, groupName: String, onCreated: ((DataGroupItem) -> Unit)? = null) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       val created = toolsRepo.createDataGroup(workspaceId, groupName)
       _snackbarMessage.value = "Saved group '${created.name}'"
@@ -1626,6 +1699,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun addGroupEntries(workspaceId: String, groupId: String, items: List<Pair<String, String>>) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       toolsRepo.addGroupEntries(workspaceId, groupId, items)
       val count = items.count { it.first.isNotBlank() }
@@ -1691,6 +1765,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun importMyDataJson(rawJson: String) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       val parsed =
         runCatching { backupJson.decodeFromString<MyDataBackupPayload>(rawJson.trim()) }
@@ -1709,6 +1784,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   // Phase 3: Schedule CRUD & Alarm Sync
 
   fun saveSchedule(item: ScheduledRunItem) {
+    if (!requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       val result =
         if (item.isEnabled) ScheduleAlarmScheduler.scheduleWithExactness(app, item)
@@ -1733,6 +1809,7 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun toggleSchedule(scheduleId: String, enabled: Boolean) {
+    if (enabled && !requireActiveTrialOrPremium()) return
     viewModelScope.launch {
       val item = workspaceTools.value.schedules.firstOrNull { it.id == scheduleId } ?: return@launch
       val result =
