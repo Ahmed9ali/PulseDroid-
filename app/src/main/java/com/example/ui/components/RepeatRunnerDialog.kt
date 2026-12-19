@@ -108,18 +108,14 @@ fun RepeatRunnerDialog(
   val failedResults = lastResults.filter { !it.succeeded }
 
   if (pendingConfig != null && validationIssues.isNotEmpty() && activeTable != null) {
-    AlertDialog(
+    PulseDialog(
       onDismissRequest = {
         pendingConfig = null
         validationIssues = emptyList()
       },
-      icon = {
-        Icon(
-          Icons.Filled.WarningAmber,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.error,
-        )
-      },
+      overline = "Validation",
+      icon = Icons.Filled.WarningAmber,
+      iconTint = MaterialTheme.colorScheme.error,
       title = { Text("Missing Values in ${validationIssues.size} Row(s)") },
       text = {
         Column(
@@ -197,9 +193,12 @@ fun RepeatRunnerDialog(
     return
   }
 
-  AlertDialog(
+  PulseDialog(
     onDismissRequest = onDismiss,
+    icon = Icons.Filled.PlayArrow,
+    subtitle = "Run repeatedly with profile, table rows, or until text appears.",
     title = { Text("Repeat Runner") },
+    maxHeightFraction = 0.85f,
     text = {
       Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),

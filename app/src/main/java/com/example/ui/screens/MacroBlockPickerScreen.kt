@@ -48,6 +48,7 @@ import com.example.domain.model.ConstraintType
 import com.example.domain.model.TriggerType
 import com.example.ui.components.PhysicsPressableCard
 import com.example.ui.components.PulseTopAppBar
+import com.example.ui.components.resolveActionIcon
 import com.example.ui.haptics.LocalHapticEngine
 import com.example.ui.theme.LocalPulseColors
 
@@ -78,18 +79,80 @@ fun MacroBlockPickerScreen(
 
   val allowedActions = remember {
     listOf(
+      // Clicks & UI Interaction
       ActionType.SCREEN_TAP,
       ActionType.LONG_PRESS,
       ActionType.CONTEXT_CLICK,
+      ActionType.CLICK_NODE_BY_TEXT,
+      ActionType.IF_EXISTS_CLICK,
+      // Text & Key Input
+      ActionType.INPUT_TEXT,
+      ActionType.WAIT_FOR_OTP,
+      ActionType.SELECT_ALL,
+      ActionType.CLEAR_FIELD,
+      ActionType.DISMISS_KEYBOARD,
+      ActionType.PRESS_ENTER,
+      ActionType.PRESS_KEY,
+      // Clipboard
       ActionType.COPY_TEXT,
       ActionType.CUT_TEXT,
       ActionType.PASTE_TEXT,
       ActionType.CLEAR_SELECTION,
+      ActionType.SET_CLIPBOARD,
+      ActionType.GET_CLIPBOARD,
+      // Gestures & Scroll
       ActionType.SCREEN_SWIPE,
+      ActionType.SCROLL,
+      ActionType.SCROLL_UNTIL_FOUND,
       ActionType.GESTURE_SEQUENCE,
-      ActionType.PRESS_ENTER,
       ActionType.PINCH_ZOOM,
       ActionType.TWO_FINGER_ROTATE,
+      // Control Flow & Waits
+      ActionType.IF_CONDITION,
+      ActionType.LOOP_REPEAT,
+      ActionType.RUN_MACRO,
+      ActionType.STOP_MACRO,
+      ActionType.WAIT_DELAY,
+      ActionType.WAIT_FOR_ELEMENT,
+      ActionType.WAIT_ELEMENT_GONE,
+      ActionType.PAUSE_FOR_USER,
+      ActionType.WAIT_FOR_NETWORK,
+      // Data & Variables
+      ActionType.READ_AND_FILL_MY_DATA,
+      ActionType.READ_SCREEN_TEXT,
+      ActionType.SCREEN_TEXT_OCR,
+      ActionType.SET_VARIABLE,
+      // Apps & Navigation
+      ActionType.LAUNCH_APP,
+      ActionType.FORCE_STOP_APP,
+      ActionType.OPEN_URL_INTENT,
+      ActionType.CLEAR_APP_DATA,
+      ActionType.SHARE_OR_SEND,
+      ActionType.GLOBAL_BACK,
+      ActionType.GLOBAL_HOME,
+      ActionType.GLOBAL_RECENTS,
+      ActionType.GLOBAL_NOTIFICATIONS,
+      ActionType.OPEN_QUICK_SETTINGS,
+      ActionType.GLOBAL_LOCK_SCREEN,
+      ActionType.GLOBAL_SPLIT_SCREEN,
+      // System & Device Control
+      ActionType.DEVICE_TOGGLE,
+      ActionType.AIRPLANE_MODE,
+      ActionType.MEDIA_CONTROL,
+      ActionType.SET_RINGER_MODE,
+      ActionType.KEEP_SCREEN_ON,
+      ActionType.SET_BRIGHTNESS,
+      ActionType.SET_VOLUME,
+      ActionType.SET_AUTO_ROTATE,
+      ActionType.SET_DND_MODE,
+      ActionType.TOGGLE_FLASHLIGHT,
+      // Alerts, Network, Files & Code
+      ActionType.SHOW_NOTIFICATION,
+      ActionType.HAPTIC_VIBRATE,
+      ActionType.HTTP_WEBHOOK,
+      ActionType.HTTP_REQUEST,
+      ActionType.FILE_OPERATION,
+      ActionType.RUN_CUSTOM_SCRIPT,
     )
   }
 
@@ -102,9 +165,9 @@ fun MacroBlockPickerScreen(
 
   val sectionSubtitle =
     when (section) {
-      BlockPickerSection.TRIGGER -> "Choose a Schedule or Manual trigger to start this macro"
+      BlockPickerSection.TRIGGER -> "Choose a Manual trigger to start this macro"
       BlockPickerSection.CONSTRAINT -> "Add optional rules that must pass before running"
-      BlockPickerSection.ACTION -> "Choose a click, clipboard, input, or gesture action"
+      BlockPickerSection.ACTION -> "Choose an action to add to this macro"
     }
 
   val accentColor: Color
@@ -152,32 +215,30 @@ fun MacroBlockPickerScreen(
     Column(
       modifier = Modifier.fillMaxSize().padding(innerPadding),
     ) {
-      if (section != BlockPickerSection.ACTION) {
-        OutlinedTextField(
-          value = query,
-          onValueChange = { query = it },
-          placeholder = { Text("Search ${screenTitle.removePrefix("Add ").lowercase()}s...") },
-          leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-          trailingIcon = {
-            if (query.isNotEmpty()) {
-              IconButton(onClick = { query = "" }) {
-                Icon(Icons.Filled.Close, contentDescription = "Clear search")
-              }
+      OutlinedTextField(
+        value = query,
+        onValueChange = { query = it },
+        placeholder = { Text("Search ${screenTitle.removePrefix("Add ").lowercase()}s...") },
+        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+        trailingIcon = {
+          if (query.isNotEmpty()) {
+            IconButton(onClick = { query = "" }) {
+              Icon(Icons.Filled.Close, contentDescription = "Clear search")
             }
-          },
-          singleLine = true,
-          shape = RoundedCornerShape(16.dp),
-          modifier =
-            Modifier.fillMaxWidth()
-              .padding(horizontal = 16.dp, vertical = 10.dp)
-              .testTag("picker_search_input"),
-        )
+          }
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        modifier =
+          Modifier.fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .testTag("picker_search_input"),
+      )
 
-        HorizontalDivider(
-          thickness = 0.5.dp,
-          color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-        )
-      }
+      HorizontalDivider(
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+      )
 
       LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -195,7 +256,7 @@ fun MacroBlockPickerScreen(
 
         when (section) {
           BlockPickerSection.TRIGGER -> {
-            val allowedTriggers = listOf(TriggerType.TIME_INTERVAL, TriggerType.MANUAL_QUICK)
+            val allowedTriggers = TriggerType.entries
             val q = query.trim()
             val matchingTriggers =
               if (q.isBlank()) allowedTriggers
@@ -247,11 +308,20 @@ fun MacroBlockPickerScreen(
           }
 
           BlockPickerSection.ACTION -> {
-            items(items = allowedActions, key = { it.name }) { type ->
+            val q = query.trim()
+            val matchingActions =
+              if (q.isBlank()) allowedActions
+              else
+                allowedActions.filter {
+                  it.title.contains(q, ignoreCase = true) ||
+                    it.subtitle.contains(q, ignoreCase = true) ||
+                    it.category.contains(q, ignoreCase = true)
+                }
+            items(items = matchingActions, key = { it.name }) { type ->
               PickerOptionCard(
                 title = type.title,
                 subtitle = "${type.category} • ${type.subtitle}",
-                icon = sectionIcon,
+                icon = resolveActionIcon(type),
                 accentColor = accentColor,
                 containerColor = containerColor,
                 onClick = {

@@ -29,7 +29,7 @@ class PulseApplication : Application() {
   val actionExecutor: SystemActionExecutor by lazy { SystemActionExecutor(this) }
   val actionRecorder: ActionRecorderEngine by lazy { ActionRecorderEngine() }
   val automationEngine: AutomationEngine by lazy {
-    AutomationEngine(macroRepository, actionExecutor)
+    AutomationEngine(macroRepository, actionExecutor, workspaceToolsRepository)
   }
 
   override fun onCreate() {

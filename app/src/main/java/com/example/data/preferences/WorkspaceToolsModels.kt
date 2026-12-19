@@ -256,6 +256,7 @@ data class WorkspaceToolsState(
   val groupDataWorkspaces: List<GroupDataWorkspace> = emptyList(),
   val dataTables: List<DataTableItem> = emptyList(),
   val schedules: List<ScheduledRunItem> = emptyList(),
+  val tableRowCursors: Map<String, Int> = emptyMap(),
 )
 
 internal fun defaultNotificationBarConfig(): NotificationBarConfig =

@@ -90,6 +90,7 @@ import com.example.data.preferences.DataGroupItem
 import com.example.data.preferences.GroupDataEntry
 import com.example.data.preferences.GroupDataWorkspace
 import com.example.ui.components.PhysicsPressableCard
+import com.example.ui.components.PulseDialog
 import com.example.ui.components.PulseTopAppBar
 import com.example.ui.haptics.LocalHapticEngine
 
@@ -290,8 +291,10 @@ fun GroupWorkspaceScreen(
   }
 
   if (showCreateGroupDialog) {
-    AlertDialog(
+    PulseDialog(
       onDismissRequest = { showCreateGroupDialog = false },
+      icon = Icons.Filled.Groups,
+      overline = "New Group",
       modifier = Modifier.testTag("create_group_dialog"),
       title = { Text("Create Group") },
       text = {
@@ -342,8 +345,10 @@ fun GroupWorkspaceScreen(
   }
 
   renameGroupTarget?.let { target ->
-    AlertDialog(
+    PulseDialog(
       onDismissRequest = { renameGroupTarget = null },
+      icon = Icons.Filled.Edit,
+      overline = "Rename",
       title = { Text("Rename Group") },
       text = {
         OutlinedTextField(
@@ -802,8 +807,11 @@ fun GroupEntriesDetailScreen(
   }
 
   if (showManualDialog) {
-    AlertDialog(
+    PulseDialog(
       onDismissRequest = { showManualDialog = false },
+      icon = Icons.Filled.Add,
+      overline = "Add Values",
+      subtitle = "One per line to add multiple",
       modifier = Modifier.testTag("manual_entry_dialog"),
       title = { Text("Add to ${group?.name ?: "Group"}") },
       text = {
@@ -855,8 +863,11 @@ fun GroupEntriesDetailScreen(
   }
 
   if (showUploadDialog) {
-    AlertDialog(
+    PulseDialog(
       onDismissRequest = { showUploadDialog = false },
+      icon = Icons.Filled.UploadFile,
+      overline = "Import",
+      subtitle = "Choose a file or paste values",
       title = { Text("Upload to ${group?.name ?: "Group"}") },
       text = {
         Column(
@@ -905,8 +916,10 @@ fun GroupEntriesDetailScreen(
   }
 
   editingEntry?.let { entry ->
-    AlertDialog(
+    PulseDialog(
       onDismissRequest = { editingEntry = null },
+      icon = Icons.Filled.Edit,
+      overline = "Entry",
       title = { Text("Edit Entry") },
       text = {
         Column(

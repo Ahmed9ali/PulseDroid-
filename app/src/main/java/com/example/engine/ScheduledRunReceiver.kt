@@ -140,11 +140,12 @@ class ScheduledRunReceiver : BroadcastReceiver() {
         return
       }
 
-      // Ensure foreground service is running before waiting for AccessibilityService
-      runCatching { PulseAutomationService.start(app) }
-
-      // Wait up to 10s for PulseAccessibilityService.instance to bind; fail cleanly if still null
-      val service = PulseAccessibilityService.waitForInstance(timeoutMs = 10_000L)
+      // Ensure foreground service is running and wake screen briefly before binding AccessibilityService
+      val service =
+        OemPowerHelper.withTemporaryWakeLock(app, timeoutMs = 15_000L) {
+          runCatching { PulseAutomationService.start(app) }
+          PulseAccessibilityService.waitForInstance(timeoutMs = 10_000L)
+        }
       if (service == null) {
         val reason = "Failed: Accessibility Service did not connect within 10s"
         app.workspaceToolsRepository.updateScheduleOutcome(

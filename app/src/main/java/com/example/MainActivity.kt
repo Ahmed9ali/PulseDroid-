@@ -129,7 +129,7 @@ sealed interface PulseRoute {
 
   @Serializable data object MacroLibrary : PulseRoute
 
-  @Serializable data object Recorder : PulseRoute
+  @Serializable data class Recorder(val returnToEditor: Boolean = false) : PulseRoute
 
   @Serializable data object Scripts : PulseRoute
 
@@ -285,6 +285,11 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
       val navBackStackEntry by navController.currentBackStackEntryAsState()
       val currentDestination = navBackStackEntry?.destination
       var pickedCoordinates by remember { mutableStateOf<Map<String, String>?>(null) }
+      var pendingRecordedActions by remember { mutableStateOf<List<MacroAction>?>(null) }
+      var replacedActionsFromStepEditor by remember { mutableStateOf<List<MacroAction>?>(null) }
+      var editorDraftMacro by remember { mutableStateOf<Macro?>(null) }
+      var editingMacroStepsInStepEditor by remember { mutableStateOf(false) }
+      var stepEditorSourceMacro by remember { mutableStateOf<Macro?>(null) }
 
       val isTopTab =
         currentDestination?.let { dest ->
@@ -455,16 +460,17 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                       DashboardTool.ADD_MACRO -> openCreateMacro()
                       DashboardTool.MY_DATA -> navController.navigate(PulseRoute.MyData)
                       DashboardTool.MY_SCRIPTS -> navController.navigate(PulseRoute.Scripts)
-                      DashboardTool.ACTION_RECORDER -> navController.navigate(PulseRoute.Recorder)
+                      DashboardTool.ACTION_RECORDER ->
+                        navController.navigate(PulseRoute.Recorder(returnToEditor = false))
                       DashboardTool.LOGS -> navController.navigate(PulseRoute.Logs)
                       else -> viewModel.openToolSheet(tool)
                     }
                   },
-                  onOpenSchedules = { navController.navigate(PulseRoute.Schedules) },
                 )
               }
 
-              composable<PulseRoute.Recorder> {
+              composable<PulseRoute.Recorder> { entry ->
+                val args = entry.toRoute<PulseRoute.Recorder>()
                 ActionRecorderScreen(
                   recorderPhase = recorderPhase,
                   isRecording = isRecordingActions,
@@ -514,6 +520,16 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                   onOpenStepEditor = { navController.navigate(PulseRoute.StepEditor(openRepeat = false)) },
                   onOpenRepeatRunner = { navController.navigate(PulseRoute.StepEditor(openRepeat = true)) },
                   onOpenSchedules = { navController.navigate(PulseRoute.Schedules) },
+                  returnToEditor = args.returnToEditor,
+                  onApplyToMacro = { actions ->
+                    pendingRecordedActions = actions
+                    viewModel.finishRecordingForEditor()
+                    navController.popBackStack()
+                  },
+                  onCancelReturnToEditor = {
+                    viewModel.cancelRecorderForEditor()
+                    navController.popBackStack()
+                  },
                   onBack = { navController.popBackStack() },
                 )
               }
@@ -546,7 +562,27 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                     navController.navigate(PulseRoute.DataTableDetail(tableId))
                   },
                   onNotifyMessage = viewModel::showMessage,
-                  onBack = { navController.popBackStack() },
+                  onBack = {
+                    if (editingMacroStepsInStepEditor) {
+                      replacedActionsFromStepEditor =
+                        viewModel.convertCurrentStepsToMacroActions(includeInterStepDelays = false)
+                      editingMacroStepsInStepEditor = false
+                    } else {
+                      val src = stepEditorSourceMacro
+                      if (src != null && !args.openRepeat) {
+                        val updatedActions =
+                          viewModel.convertCurrentStepsToMacroActions(includeInterStepDelays = false)
+                        val changed =
+                          updatedActions.map { it.copy(id = "") } !=
+                            src.actions.map { it.copy(id = "") }
+                        if (changed) {
+                          viewModel.saveMacro(src.copy(actions = updatedActions))
+                        }
+                      }
+                      stepEditorSourceMacro = null
+                    }
+                    navController.popBackStack()
+                  },
                 )
               }
 
@@ -594,6 +630,18 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                   onSetAllMacrosEnabled = viewModel::setAllMacrosEnabled,
                   onOpenImportExport = { viewModel.openToolSheet(DashboardTool.IMPORT_EXPORT) },
                   onOpenScriptsStudio = { navController.navigate(PulseRoute.Scripts) },
+                  onEditSteps = { macro ->
+                    editingMacroStepsInStepEditor = false
+                    stepEditorSourceMacro = macro
+                    viewModel.loadMacroIntoRecorder(macro)
+                    navController.navigate(PulseRoute.StepEditor(openRepeat = false))
+                  },
+                  onRepeatRun = { macro ->
+                    editingMacroStepsInStepEditor = false
+                    stepEditorSourceMacro = macro
+                    viewModel.loadMacroIntoRecorder(macro)
+                    navController.navigate(PulseRoute.StepEditor(openRepeat = true))
+                  },
                 )
               }
 
@@ -680,6 +728,8 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                   onGenerateRows = { count ->
                     viewModel.appendGeneratedTableRows(args.tableId, count)
                   },
+                  nextRowCursor = workspaceTools.tableRowCursors[args.tableId] ?: 1,
+                  onResetRowCursor = { viewModel.resetDataTableCursor(args.tableId) },
                   onNotifyMessage = viewModel::showMessage,
                   onBack = { navController.popBackStack() },
                 )
@@ -817,6 +867,9 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                   otpListenerEnabled = otpListenerEnabled,
                   onRequestShizukuPermission = viewModel::requestShizukuPermission,
                   onOpenSchedules = { navController.navigate(PulseRoute.Schedules) },
+                  allMacros = allMacros,
+                  onImportMacros = viewModel::importMacros,
+                  onNotifyMessage = viewModel::showMessage,
                 )
               }
 
@@ -838,8 +891,12 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                     CircularProgressIndicator()
                   }
                 } else {
+                  val draftMatchesRoute =
+                    editorDraftMacro?.let { draft ->
+                      if (args.macroId > 0L) draft.id == args.macroId else draft.id <= 0L
+                    } == true
                   MacroEditorScreen(
-                    initialMacro = loadedMacro,
+                    initialMacro = if (draftMatchesRoute) editorDraftMacro else loadedMacro,
                     availableScripts = scripts,
                     existingMacros = allMacros,
                     actionBlocks = workspaceTools.actionBlocks,
@@ -860,10 +917,32 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
                         PulseRoute.GestureStudio(returnToEditor = true, mode = modeName)
                       )
                     },
+                    recordedActionsToAppend = pendingRecordedActions,
+                    onClearRecordedActionsToAppend = { pendingRecordedActions = null },
+                    replacedActionsFromStepEditor = replacedActionsFromStepEditor,
+                    onClearReplacedActionsFromStepEditor = { replacedActionsFromStepEditor = null },
+                    defaultProfiles = workspaceTools.defaultDataProfiles,
+                    dataTables = workspaceTools.dataTables,
+                    onOpenStepEditorForMacro = { draft, openRepeat ->
+                      editorDraftMacro = draft
+                      editingMacroStepsInStepEditor = true
+                      stepEditorSourceMacro = null
+                      viewModel.loadMacroIntoRecorder(draft)
+                      navController.navigate(PulseRoute.StepEditor(openRepeat = openRepeat))
+                    },
+                    onTestRunMacro = { draft -> viewModel.runMacroNow(draft) },
                     onSaveMacro = { macro ->
+                      editorDraftMacro = null
+                      pendingRecordedActions = null
+                      replacedActionsFromStepEditor = null
                       viewModel.saveMacro(macro) { navController.popBackStack() }
                     },
-                    onBack = { navController.popBackStack() },
+                    onBack = {
+                      editorDraftMacro = null
+                      pendingRecordedActions = null
+                      replacedActionsFromStepEditor = null
+                      navController.popBackStack()
+                    },
                   )
                 }
               }
@@ -970,7 +1049,7 @@ fun PulseMacroRoot(viewModel: PulseMacroViewModel = viewModel()) {
               onAddBlock = viewModel::addActionBlock,
               onDeleteBlock = viewModel::deleteActionBlock,
               onOpenRecorder = {
-                navController.navigate(PulseRoute.Recorder)
+                navController.navigate(PulseRoute.Recorder(returnToEditor = false))
               },
               onOpenGestureStudio = {
                 navController.navigate(PulseRoute.GestureStudio(returnToEditor = false))

@@ -94,6 +94,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,12 +108,15 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import com.example.ui.components.PulseDialog
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.preferences.DefaultDataProfile
+import com.example.domain.model.MacroAction
+import com.example.engine.ActionRecorderEngine
 import com.example.engine.FieldType
 import com.example.engine.PlaybackCursorState
 import com.example.engine.RecordedStep
@@ -180,10 +184,16 @@ fun ActionRecorderScreen(
   onOpenStepEditor: () -> Unit = {},
   onOpenRepeatRunner: () -> Unit = onOpenStepEditor,
   onOpenSchedules: () -> Unit = {},
+  returnToEditor: Boolean = false,
+  onApplyToMacro: (List<MacroAction>) -> Unit = {},
+  onCancelReturnToEditor: () -> Unit = {},
   onBack: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  BackHandler(onBack = onBack)
+  val handleBack = {
+    if (returnToEditor) onCancelReturnToEditor() else onBack()
+  }
+  BackHandler(onBack = handleBack)
 
   val context = LocalContext.current
   val haptics = LocalHapticEngine.current
@@ -197,14 +207,28 @@ fun ActionRecorderScreen(
   var showSaveDialog by remember { mutableStateOf(false) }
   var macroNameInput by remember { mutableStateOf("") }
   var showAppPicker by remember { mutableStateOf(false) }
+  var didAutoOpenAppPicker by rememberSaveable { mutableStateOf(false) }
   var editingStep by remember { mutableStateOf<RecordedStep?>(null) }
   var showProfileMenu by remember { mutableStateOf(false) }
 
-  LaunchedEffect(pendingSavePrompt) {
+  LaunchedEffect(returnToEditor, isRecording, pendingSavePrompt) {
+    if (returnToEditor && !didAutoOpenAppPicker && !isRecording && !pendingSavePrompt && recordedSteps.isEmpty()) {
+      didAutoOpenAppPicker = true
+      showAppPicker = true
+    }
+  }
+
+  LaunchedEffect(pendingSavePrompt, returnToEditor) {
     if (pendingSavePrompt && recordedSteps.isNotEmpty()) {
-      macroNameInput = "Recorded Flow (${recordedSteps.size} steps)"
-      showSaveDialog = true
-      onConsumePendingSavePrompt()
+      if (returnToEditor) {
+        val converted = ActionRecorderEngine().toMacroActions(recordedSteps, includeInterStepDelays = false)
+        onConsumePendingSavePrompt()
+        onApplyToMacro(converted)
+      } else {
+        macroNameInput = "Recorded Flow (${recordedSteps.size} steps)"
+        showSaveDialog = true
+        onConsumePendingSavePrompt()
+      }
     }
   }
 
@@ -222,7 +246,7 @@ fun ActionRecorderScreen(
           IconButton(
             onClick = {
               haptics.click()
-              onBack()
+              handleBack()
             },
             modifier = Modifier.testTag("recorder_back_button"),
           ) {
@@ -591,18 +615,34 @@ fun ActionRecorderScreen(
                     Text("Repeat Run", maxLines = 1)
                   }
                 }
-                OutlinedButton(
-                  onClick = {
-                    haptics.click()
-                    macroNameInput = "Recorded Flow (${recordedSteps.size} steps)"
-                    showSaveDialog = true
-                  },
-                  contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                  modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("save_recording_macro_button"),
-                ) {
-                  Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                  Spacer(Modifier.width(8.dp))
-                  Text("Save Recorded Sequence as Macro", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (returnToEditor) {
+                  Button(
+                    onClick = {
+                      haptics.confirm()
+                      val converted = ActionRecorderEngine().toMacroActions(recordedSteps, includeInterStepDelays = false)
+                      onApplyToMacro(converted)
+                    },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("apply_recorded_actions_button"),
+                  ) {
+                    Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Add ${recordedSteps.size} Step(s) to Macro", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                  }
+                } else {
+                  OutlinedButton(
+                    onClick = {
+                      haptics.click()
+                      macroNameInput = "Recorded Flow (${recordedSteps.size} steps)"
+                      showSaveDialog = true
+                    },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("save_recording_macro_button"),
+                  ) {
+                    Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Save Recorded Sequence as Macro", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                  }
                 }
               }
             }
@@ -903,9 +943,11 @@ fun ActionRecorderScreen(
         }
       }
 
-    AlertDialog(
+    PulseDialog(
       onDismissRequest = { showAppPicker = false },
+      icon = Icons.Filled.TouchApp,
       title = { Text("Choose App to Record") },
+      maxHeightFraction = 0.84f,
       text = {
         Column(
           modifier = Modifier.fillMaxWidth(),
@@ -1008,23 +1050,18 @@ fun ActionRecorderScreen(
     var timeoutSecStr by
       remember(activeEdit.id) { mutableStateOf((activeEdit.timeoutMs / 1000L).toString()) }
 
-    AlertDialog(
+    PulseDialog(
       onDismissRequest = { editingStep = null },
-      title = { Text("Edit Recorded Step") },
+      overline = "Recorded Step",
+      subtitle = "Selector: ${activeEdit.selectorSummary}",
+      icon = Icons.Filled.Edit,
+      title = { Text(activeEdit.displayLabel) },
+      maxHeightFraction = 0.84f,
       text = {
         Column(
           modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-          verticalArrangement = Arrangement.spacedBy(10.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          Text(
-            text = activeEdit.displayLabel,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-          )
-          Text(
-            text = "Selector: ${activeEdit.selectorSummary}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
           OutlinedTextField(
             value = timeoutSecStr,
             onValueChange = { timeoutSecStr = it },
@@ -1089,7 +1126,7 @@ fun ActionRecorderScreen(
   }
 
   if (showSaveDialog) {
-    AlertDialog(
+    PulseDialog(
       onDismissRequest = { showSaveDialog = false },
       title = { Text("Save Recorded Macro") },
       text = {

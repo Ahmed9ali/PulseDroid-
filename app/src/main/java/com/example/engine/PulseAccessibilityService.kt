@@ -834,6 +834,19 @@ class PulseAccessibilityService : AccessibilityService() {
       }.ifBlank {
         source?.contentDescription?.toString()?.trim().orEmpty()
       }
+    val capturedHint =
+      runCatching {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+          source?.hintText?.toString()?.trim().orEmpty()
+        } else {
+          ""
+        }
+      }.getOrDefault("").ifBlank {
+        runCatching {
+          val lbl = source?.labeledBy
+          (lbl?.text?.toString() ?: lbl?.contentDescription?.toString()).orEmpty().trim()
+        }.getOrDefault("")
+      }
     val viewId = findNearestViewId(source)
     val appLabel =
       runCatching {
@@ -844,8 +857,8 @@ class PulseAccessibilityService : AccessibilityService() {
     val isMatch =
       when (mode) {
         ScreenCaptureMode.IDENTIFY_IN_APP -> pkg.isNotBlank()
-        ScreenCaptureMode.VIEW_ID -> viewId.isNotBlank() || text.isNotBlank() || !bounds.isEmpty
-        ScreenCaptureMode.TEXT_CONTENT -> text.isNotBlank() || viewId.isNotBlank()
+        ScreenCaptureMode.VIEW_ID -> viewId.isNotBlank() || text.isNotBlank() || capturedHint.isNotBlank() || !bounds.isEmpty
+        ScreenCaptureMode.TEXT_CONTENT -> text.isNotBlank() || capturedHint.isNotBlank() || viewId.isNotBlank()
         ScreenCaptureMode.XY_LOCATION -> !bounds.isEmpty
       }
     if (!isMatch) return false
@@ -858,6 +871,7 @@ class PulseAccessibilityService : AccessibilityService() {
         text = text,
         x = if (!bounds.isEmpty) bounds.centerX() else 540,
         y = if (!bounds.isEmpty) bounds.centerY() else 1100,
+        hint = capturedHint,
       )
     _pendingCaptureMode.value = null
     _capturedTarget.value = target
@@ -867,9 +881,9 @@ class PulseAccessibilityService : AccessibilityService() {
         ScreenCaptureMode.IDENTIFY_IN_APP ->
           "$appLabel${if (text.isNotBlank()) " • $text" else ""}"
         ScreenCaptureMode.VIEW_ID ->
-          viewId.ifBlank { text.ifBlank { "(${target.x}, ${target.y})" } }
+          viewId.ifBlank { capturedHint.ifBlank { text.ifBlank { "(${target.x}, ${target.y})" } } }
         ScreenCaptureMode.TEXT_CONTENT ->
-          text.ifBlank { viewId.ifBlank { "(${target.x}, ${target.y})" } }
+          capturedHint.ifBlank { text.ifBlank { viewId.ifBlank { "(${target.x}, ${target.y})" } } }
         ScreenCaptureMode.XY_LOCATION -> "(${target.x}, ${target.y})"
       }
     Toast.makeText(this, "Captured: ${summary.take(48)}", Toast.LENGTH_SHORT).show()
@@ -991,6 +1005,187 @@ class PulseAccessibilityService : AccessibilityService() {
     } else {
       dispatchGesture(gesture, null, null)
     }
+  }
+
+  suspend fun performScroll(
+    direction: String,
+    distancePercent: Int = 55,
+    durationMs: Long = 350L,
+  ): Boolean {
+    val metrics = resources.displayMetrics
+    val w = metrics.widthPixels.toFloat().coerceAtLeast(360f)
+    val h = metrics.heightPixels.toFloat().coerceAtLeast(640f)
+    val frac = (distancePercent.coerceIn(15, 90) / 100f) / 2f
+    val cx = w / 2f
+    val cy = h / 2f
+    val (sx, sy, ex, ey) =
+      when (direction.uppercase()) {
+        // Swipe finger down to scroll content up
+        "UP" -> listOf(cx, (cy - h * frac).coerceAtLeast(80f), cx, (cy + h * frac).coerceAtMost(h - 80f))
+        // Swipe finger right to scroll content left
+        "LEFT" -> listOf((cx - w * frac).coerceAtLeast(40f), cy, (cx + w * frac).coerceAtMost(w - 40f), cy)
+        // Swipe finger left to scroll content right
+        "RIGHT" -> listOf((cx + w * frac).coerceAtMost(w - 40f), cy, (cx - w * frac).coerceAtLeast(40f), cy)
+        // Default DOWN: swipe finger up to scroll content down
+        else -> listOf(cx, (cy + h * frac).coerceAtMost(h - 80f), cx, (cy - h * frac).coerceAtLeast(80f))
+      }
+    return performSwipe(sx, sy, ex, ey, durationMs.coerceIn(100L, 3000L))
+  }
+
+  fun isTextVisible(needle: String): Boolean {
+    val root = rootInActiveWindow ?: return false
+    val q = needle.trim()
+    if (q.isEmpty()) return false
+    if (root.findAccessibilityNodeInfosByText(q).isNotEmpty()) return true
+    return findNodeByContentDescription(root, q) != null
+  }
+
+  fun getForegroundPackageName(): String = rootInActiveWindow?.packageName?.toString().orEmpty()
+
+  fun collectAllVisibleText(maxChars: Int = 4_000): String {
+    val root = rootInActiveWindow ?: return ""
+    val sb = StringBuilder()
+    fun walk(node: AccessibilityNodeInfo?) {
+      if (node == null || sb.length >= maxChars) return
+      val txt = node.text?.toString()?.trim()
+      val desc = node.contentDescription?.toString()?.trim()
+      if (!txt.isNullOrEmpty()) {
+        if (sb.isNotEmpty()) sb.append('\n')
+        sb.append(txt)
+      } else if (!desc.isNullOrEmpty()) {
+        if (sb.isNotEmpty()) sb.append('\n')
+        sb.append(desc)
+      }
+      for (i in 0 until node.childCount) {
+        walk(node.getChild(i))
+      }
+    }
+    walk(root)
+    return sb.toString().take(maxChars)
+  }
+
+  fun extractTextFromNode(query: String): String {
+    val root = rootInActiveWindow ?: return ""
+    val q = query.trim()
+    if (q.isEmpty()) {
+      val focused =
+        root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+          ?: root.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)
+      return focused?.text?.toString() ?: focused?.contentDescription?.toString().orEmpty()
+    }
+    val byId = runCatching { root.findAccessibilityNodeInfosByViewId(q) }.getOrDefault(emptyList())
+    val match =
+      byId.firstOrNull { !it.text.isNullOrBlank() || !it.contentDescription.isNullOrBlank() }
+        ?: root.findAccessibilityNodeInfosByText(q).firstOrNull()
+        ?: findNodeByContentDescription(root, q)
+    return match?.text?.toString()?.takeIf { it.isNotBlank() }
+      ?: match?.contentDescription?.toString().orEmpty()
+  }
+
+  fun selectAllInFocusedNode(): Boolean {
+    val root = rootInActiveWindow ?: return false
+    val focused =
+      root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        ?: root.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)
+        ?: return false
+    val len = focused.text?.length ?: return false
+    val args =
+      android.os.Bundle().apply {
+        putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
+        putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, len)
+      }
+    return focused.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, args)
+  }
+
+  fun clearFocusedField(): Boolean {
+    val root = rootInActiveWindow ?: return false
+    val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+    val args =
+      android.os.Bundle().apply {
+        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+      }
+    return focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+  }
+
+  fun dismissKeyboard(): Boolean {
+    return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+      softKeyboardController.showMode = SHOW_MODE_HIDDEN
+      true
+    } else {
+      performGlobalAction(GLOBAL_ACTION_BACK)
+    }
+  }
+
+  fun performBackspaceOrSpecialKey(keyName: String): Boolean {
+    val root = rootInActiveWindow
+    return when (keyName.uppercase()) {
+      "ENTER" -> performPressEnter()
+      "BACK" -> performGlobalAction(GLOBAL_ACTION_BACK)
+      "HOME" -> performGlobalAction(GLOBAL_ACTION_HOME)
+      "ESCAPE", "ESC" -> performGlobalAction(GLOBAL_ACTION_BACK)
+      "TAB" -> {
+        val focused = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+        focused.performAction(AccessibilityNodeInfo.ACTION_NEXT_HTML_ELEMENT) ||
+          focused.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+      }
+      "BACKSPACE", "DELETE" -> {
+        val focused = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+        val current = focused.text?.toString().orEmpty()
+        if (current.isEmpty()) return true
+        val args =
+          android.os.Bundle().apply {
+            putCharSequence(
+              AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+              current.dropLast(1),
+            )
+          }
+        focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+      }
+      "SPACE" -> inputTextIntoFocusedNode(" ")
+      "VOLUME_UP", "VOLUME_DOWN" -> {
+        val am = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+        val dir =
+          if (keyName.equals("VOLUME_UP", ignoreCase = true)) android.media.AudioManager.ADJUST_RAISE
+          else android.media.AudioManager.ADJUST_LOWER
+        am.adjustVolume(dir, android.media.AudioManager.FLAG_SHOW_UI)
+        true
+      }
+      else -> false
+    }
+  }
+
+  suspend fun scrollUntilTextFound(
+    targetText: String,
+    direction: String = "DOWN",
+    maxScrolls: Int = 8,
+    clickWhenFound: Boolean = false,
+  ): Pair<Boolean, String> {
+    val q = targetText.trim()
+    if (q.isEmpty()) return false to "Target text is empty"
+    for (i in 0..maxScrolls.coerceIn(1, 30)) {
+      if (isTextVisible(q)) {
+        if (clickWhenFound) clickNodeByText(q)
+        return true to
+          if (clickWhenFound) "Found & clicked '$q' after $i scroll(s)"
+          else "Found '$q' after $i scroll(s)"
+      }
+      if (i < maxScrolls) {
+        performScroll(direction, distancePercent = 55, durationMs = 350L)
+        delay(550L)
+      }
+    }
+    return false to "'$q' not found after $maxScrolls scroll(s)"
+  }
+
+  suspend fun waitUntilTextGone(targetText: String, timeoutMs: Long = 10_000L): Boolean {
+    val q = targetText.trim()
+    if (q.isEmpty()) return true
+    val deadline = System.currentTimeMillis() + timeoutMs.coerceIn(1_000L, 120_000L)
+    while (System.currentTimeMillis() < deadline) {
+      if (!isTextVisible(q)) return true
+      delay(300L)
+    }
+    return false
   }
 
   fun clickCurrentFocus(): Boolean {
@@ -1161,6 +1356,122 @@ class PulseAccessibilityService : AccessibilityService() {
         putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
       }
     return focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+  }
+
+  /**
+   * Finds an editable input field matching [placeholder] (hintText, contentDescription, labeledBy,
+   * viewId tail, or rendered text) and injects [text].
+   */
+  fun inputTextByPlaceholder(placeholder: String, text: String): Boolean {
+    val root = rootInActiveWindow ?: return false
+    val query = placeholder.trim()
+    if (query.isEmpty()) return inputTextIntoFocusedNode(text)
+    val qLower = query.lowercase()
+    val editableNodes = mutableListOf<AccessibilityNodeInfo>()
+    collectEditableNodes(root, editableNodes)
+    if (editableNodes.isEmpty()) return false
+
+    val scored =
+      editableNodes.mapNotNull { node ->
+        val candidates = readPlaceholderCandidates(node)
+        val viewIdTail = node.viewIdResourceName?.substringAfterLast('/').orEmpty().lowercase()
+        val score =
+          when {
+            candidates.any { it.equals(query, ignoreCase = true) } -> 100
+            viewIdTail == qLower -> 90
+            candidates.any { it.lowercase().contains(qLower) } -> 75
+            candidates.any { it.isNotEmpty() && qLower.contains(it.lowercase()) } -> 60
+            viewIdTail.isNotEmpty() && viewIdTail.contains(qLower) -> 50
+            else -> 0
+          }
+        if (score > 0) node to score else null
+      }.maxByOrNull { it.second }?.first ?: return false
+
+    return setTextOnEditableNode(scored, text)
+  }
+
+  /**
+   * Scans all editable inputs on the active screen and fills every one whose placeholder/hint
+   * matches a column or field from My Data. Decrypts secrets strictly right before injection and
+   * returns only matched labels (never secret values).
+   */
+  fun fillAllFieldsFromMyData(entries: List<MyDataFieldPair>): Pair<Int, List<String>> {
+    val root = rootInActiveWindow ?: return 0 to emptyList()
+    if (entries.isEmpty()) return 0 to emptyList()
+    val editableNodes = mutableListOf<AccessibilityNodeInfo>()
+    collectEditableNodes(root, editableNodes)
+    if (editableNodes.isEmpty()) return 0 to emptyList()
+
+    val filledLabels = mutableListOf<String>()
+    val usedFieldKeys = mutableSetOf<String>()
+    for (node in editableNodes) {
+      val candidates = readPlaceholderCandidates(node)
+      val viewId = node.viewIdResourceName.orEmpty()
+      val match =
+        MyDataFillHelper.matchFieldForPlaceholder(
+          placeholderCandidates = candidates,
+          fields = entries.filterNot { it.label in usedFieldKeys },
+          viewId = viewId,
+          isPasswordNode = node.isPassword,
+        ) ?: continue
+      val plain = SecretVault.decryptIfEncrypted(match.rawValue)
+      if (setTextOnEditableNode(node, plain)) {
+        filledLabels += match.label
+        usedFieldKeys += match.label
+      }
+    }
+    return filledLabels.size to filledLabels
+  }
+
+  private fun setTextOnEditableNode(node: AccessibilityNodeInfo, text: String): Boolean {
+    if (!node.isFocused) {
+      node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+      if (!node.isFocused) {
+        node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+      }
+    }
+    val args =
+      Bundle().apply {
+        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+      }
+    return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+  }
+
+  private fun readPlaceholderCandidates(node: AccessibilityNodeInfo): List<String> {
+    val hint =
+      if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+        node.hintText?.toString()?.trim().orEmpty()
+      } else {
+        ""
+      }
+    val desc = node.contentDescription?.toString()?.trim().orEmpty()
+    val labeled =
+      runCatching {
+        val lbl = node.labeledBy
+        (lbl?.text?.toString() ?: lbl?.contentDescription?.toString()).orEmpty().trim()
+      }.getOrDefault("")
+    val text = node.text?.toString()?.trim().orEmpty()
+    return listOf(hint, desc, labeled, text).filter { it.isNotEmpty() }.distinct()
+  }
+
+  private fun collectEditableNodes(
+    node: AccessibilityNodeInfo?,
+    out: MutableList<AccessibilityNodeInfo>,
+    depth: Int = 0,
+  ) {
+    if (node == null || depth > 24 || out.size >= 40) return
+    val classLower = node.className?.toString().orEmpty().lowercase()
+    val looksEditable =
+      node.isEditable ||
+        classLower.contains("edittext") ||
+        classLower.contains("autocompletetextview")
+    if (looksEditable) {
+      out += node
+      return
+    }
+    for (i in 0 until node.childCount) {
+      collectEditableNodes(node.getChild(i), out, depth + 1)
+    }
   }
 
   suspend fun contextClickCurrentFocus(): Boolean {
@@ -1781,6 +2092,7 @@ class PulseAccessibilityService : AccessibilityService() {
     val text: String,
     val x: Int,
     val y: Int,
+    val hint: String = "",
   )
 
   companion object {

@@ -127,6 +127,7 @@ dependencies {
   implementation(libs.okhttp)
   implementation(libs.shizuku.api)
   implementation(libs.shizuku.provider)
+  implementation(libs.mlkit.text.recognition)
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)

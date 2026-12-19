@@ -1545,4 +1545,21 @@ class WorkspaceToolsRepository(private val context: Context) {
       state.copy(schedules = state.schedules.filterNot { it.id == scheduleId })
     }
   }
+
+  suspend fun setTableRowCursor(tableId: String, nextRowOneBased: Int) {
+    if (tableId.isBlank()) return
+    updateState { state ->
+      val updated = state.tableRowCursors.toMutableMap()
+      updated[tableId] = nextRowOneBased.coerceAtLeast(1)
+      state.copy(tableRowCursors = updated)
+    }
+  }
+
+  suspend fun resetTableRowCursor(tableId: String) {
+    updateState { state ->
+      val updated = state.tableRowCursors.toMutableMap()
+      updated.remove(tableId)
+      state.copy(tableRowCursors = updated)
+    }
+  }
 }

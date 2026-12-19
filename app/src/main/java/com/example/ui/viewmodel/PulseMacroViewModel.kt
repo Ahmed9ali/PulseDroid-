@@ -462,6 +462,31 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
     PulseAccessibilityService.instance?.hideRecordingHud()
   }
 
+  fun loadMacroIntoRecorder(macro: Macro) {
+    val steps = app.actionRecorder.fromMacroActions(macro.actions)
+    app.actionRecorder.replaceAllSteps(steps)
+    if (macro.dataSourceType == "PROFILE" && macro.dataSourceId.isNotBlank()) {
+      app.actionRecorder.setSelectedProfileId(macro.dataSourceId)
+    }
+  }
+
+  fun convertCurrentStepsToMacroActions(includeInterStepDelays: Boolean = false): List<com.example.domain.model.MacroAction> =
+    app.actionRecorder.toMacroActions(includeInterStepDelays = includeInterStepDelays)
+
+  fun finishRecordingForEditor(): List<com.example.domain.model.MacroAction> {
+    val actions = app.actionRecorder.toMacroActions(includeInterStepDelays = false)
+    PulseAccessibilityService.instance?.hideRecordingHud()
+    app.actionRecorder.finishSaving()
+    app.actionRecorder.clearSteps()
+    return actions
+  }
+
+  fun cancelRecorderForEditor() {
+    PulseAccessibilityService.instance?.hideRecordingHud()
+    app.actionRecorder.cancelRecording()
+    app.actionRecorder.clearSteps()
+  }
+
   fun updateRecorderSandboxText(text: String) {
     _recorderSandboxText.value = text
   }
@@ -817,6 +842,22 @@ class PulseMacroViewModel(application: Application) : AndroidViewModel(applicati
     viewModelScope.launch {
       toolsRepo.appendGeneratedTableRows(tableId, count)
       _snackbarMessage.value = "Generated $count row(s)"
+    }
+  }
+
+  fun resetDataTableCursor(tableId: String) {
+    viewModelScope.launch {
+      toolsRepo.resetTableRowCursor(tableId)
+    }
+  }
+
+  fun importMacros(macros: List<Macro>) {
+    if (macros.isEmpty()) return
+    viewModelScope.launch {
+      macros.forEach { m ->
+        repository.saveMacro(m.copy(id = 0L))
+      }
+      _snackbarMessage.value = "Imported ${macros.size} macro(s)"
     }
   }
 

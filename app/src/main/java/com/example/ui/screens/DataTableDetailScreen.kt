@@ -79,6 +79,7 @@ import com.example.engine.CsvTableParser
 import com.example.engine.FieldType
 import com.example.engine.FieldTypeMapper
 import com.example.engine.SecretVault
+import com.example.ui.components.PulseDialog
 import com.example.ui.components.PulseTopAppBar
 import com.example.ui.haptics.LocalHapticEngine
 
@@ -92,6 +93,8 @@ fun DataTableDetailScreen(
   onDeleteRow: (rowId: String) -> Unit,
   onImportRows: (rows: List<DataTableRow>, replaceExisting: Boolean) -> Unit,
   onGenerateRows: (count: Int) -> Unit,
+  nextRowCursor: Int = 1,
+  onResetRowCursor: () -> Unit = {},
   onNotifyMessage: (String) -> Unit,
   onBack: () -> Unit,
   modifier: Modifier = Modifier,
@@ -206,6 +209,48 @@ fun DataTableDetailScreen(
       contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 104.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+      if (table.rows.isNotEmpty()) {
+        item(key = "next_row_cursor_card") {
+          val clampedCursor = nextRowCursor.coerceIn(1, table.rows.size)
+          Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
+            modifier = Modifier.fillMaxWidth().testTag("data_table_cursor_card"),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "Next Row Cursor: Row $clampedCursor of ${table.rows.size}",
+                  style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                  color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Text(
+                  text = "Used by 'Next Row' My Data fills (wraps back to Row 1).",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              TextButton(
+                onClick = {
+                  haptics.click()
+                  onResetRowCursor()
+                  onNotifyMessage("Next Row cursor reset to Row 1")
+                },
+                enabled = clampedCursor > 1,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("data_table_reset_cursor_button"),
+              ) {
+                Text("Reset")
+              }
+            }
+          }
+        }
+      }
+
       // Columns editor card
       item(key = "columns_card") {
         Surface(
@@ -481,8 +526,11 @@ fun DataTableDetailScreen(
   }
 
   if (showAddColDialog) {
-    AlertDialog(
+    PulseDialog(
       onDismissRequest = { showAddColDialog = false },
+      icon = Icons.Filled.Add,
+      overline = "Column",
+      subtitle = "Maps automatically to known field types",
       title = { Text("Add Column") },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -530,8 +578,10 @@ fun DataTableDetailScreen(
         }
       }
     }
-    AlertDialog(
+    PulseDialog(
       onDismissRequest = { showRowDialog = false },
+      icon = if (activeRow == null) Icons.Filled.Add else Icons.Filled.Edit,
+      overline = table.name,
       title = { Text(if (activeRow == null) "Add Row" else "Edit Row") },
       text = {
         Column(
@@ -570,8 +620,11 @@ fun DataTableDetailScreen(
   }
 
   if (showPasteCsvDialog && table != null) {
-    AlertDialog(
+    PulseDialog(
       onDismissRequest = { showPasteCsvDialog = false },
+      icon = Icons.Filled.ContentPaste,
+      overline = "Bulk Import",
+      subtitle = "Comma, semicolon, or tab separated",
       title = { Text("Paste CSV / TSV Rows") },
       text = {
         Column(
@@ -626,8 +679,11 @@ fun DataTableDetailScreen(
   }
 
   if (showGenerateDialog) {
-    AlertDialog(
+    PulseDialog(
       onDismissRequest = { showGenerateDialog = false },
+      icon = Icons.Filled.AutoAwesome,
+      overline = "Auto Fill",
+      subtitle = "Generate 1–200 sample rows",
       title = { Text("Generate Rows") },
       text = {
         OutlinedTextField(

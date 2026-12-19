@@ -132,6 +132,8 @@ fun MacroLibraryScreen(
   onSetAllMacrosEnabled: (Boolean) -> Unit,
   onOpenImportExport: () -> Unit,
   onOpenScriptsStudio: () -> Unit,
+  onEditSteps: (Macro) -> Unit = {},
+  onRepeatRun: (Macro) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val haptics = LocalHapticEngine.current
@@ -537,6 +539,8 @@ fun MacroLibraryScreen(
               onEdit = { onEditMacro(macro.id) },
               onDuplicate = { onDuplicateMacro(macro) },
               onDelete = { onDeleteMacro(macro.id) },
+              onEditSteps = { onEditSteps(macro) },
+              onRepeatRun = { onRepeatRun(macro) },
               modifier =
                 Modifier.animateItem(
                   placementSpec =
@@ -668,6 +672,8 @@ private fun MacroLibraryCard(
   onEdit: () -> Unit,
   onDuplicate: () -> Unit,
   onDelete: () -> Unit,
+  onEditSteps: () -> Unit = {},
+  onRepeatRun: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val pulseColors = LocalPulseColors.current
@@ -876,6 +882,8 @@ private fun MacroLibraryCard(
         onEdit = onEdit,
         onDuplicate = onDuplicate,
         onDelete = onDelete,
+        onEditSteps = onEditSteps,
+        onRepeatRun = onRepeatRun,
         modifier = Modifier.testTag("macro_lib_split_run_${macro.id}"),
       )
       IconButton(

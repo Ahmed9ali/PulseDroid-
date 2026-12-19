@@ -374,6 +374,8 @@ fun MacroSplitRunButton(
   onEdit: () -> Unit,
   onDuplicate: () -> Unit,
   onDelete: () -> Unit,
+  onEditSteps: (() -> Unit)? = null,
+  onRepeatRun: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val haptics = LocalHapticEngine.current
@@ -437,6 +439,28 @@ fun MacroSplitRunButton(
           onEdit()
         },
       )
+      if (onEditSteps != null) {
+        DropdownMenuItem(
+          text = { Text("Edit steps") },
+          leadingIcon = { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
+          onClick = {
+            haptics.click()
+            menuExpanded = false
+            onEditSteps()
+          },
+        )
+      }
+      if (onRepeatRun != null) {
+        DropdownMenuItem(
+          text = { Text("Repeat run") },
+          leadingIcon = { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null) },
+          onClick = {
+            haptics.click()
+            menuExpanded = false
+            onRepeatRun()
+          },
+        )
+      }
       DropdownMenuItem(
         text = { Text("Duplicate") },
         leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },

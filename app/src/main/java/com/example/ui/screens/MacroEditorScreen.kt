@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
@@ -16,6 +18,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -46,17 +50,24 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DataObject
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -67,6 +78,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -116,7 +128,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import com.example.ui.components.EXTENDED_ACTION_TYPES
+import com.example.ui.components.ExtendedActionConfigFields
+import com.example.ui.components.buildExtendedMacroAction
+import com.example.ui.components.isExtendedActionValid
+import com.example.ui.components.populateExtendedActionConfigState
+import com.example.ui.components.rememberExtendedActionConfigState
 import com.example.data.preferences.ActionBlockItem
+import com.example.data.preferences.DataTableItem
+import com.example.data.preferences.DefaultDataProfile
 import com.example.data.preferences.GlobalVarType
 import com.example.data.preferences.GlobalVariableItem
 import com.example.data.preferences.SharedSceneItem
@@ -129,6 +149,8 @@ import com.example.domain.model.MacroCategory
 import com.example.domain.model.MacroConstraint
 import com.example.domain.model.MacroTrigger
 import com.example.domain.model.TriggerType
+import com.example.engine.MacroBackupCodec
+import com.example.engine.MacroCodeParseResult
 import com.example.engine.PulseAccessibilityService
 import com.example.ui.components.ExpressiveConnectedFilterGroup
 import com.example.ui.components.GestureConfigSection
@@ -136,10 +158,12 @@ import com.example.ui.components.GestureSequenceConfigSection
 import com.example.ui.components.GestureSwipePoint
 import com.example.ui.components.PhysicsPressableCard
 import com.example.ui.components.PinchZoomConfigSection
+import com.example.ui.components.PulseDialog
 import com.example.ui.components.ScheduleClockPicker
 import com.example.ui.components.TwoFingerRotateConfigSection
 import com.example.ui.components.formatScheduleTime12h
 import com.example.ui.components.formatScheduleTime24h
+import com.example.ui.components.resolveActionIcon
 import com.example.ui.haptics.LocalHapticEngine
 import com.example.ui.theme.CodeTextStyle
 import com.example.ui.theme.LocalPulseColors
@@ -189,6 +213,14 @@ fun MacroEditorScreen(
   pickedCoordinates: Map<String, String>?,
   onClearPickedCoordinates: () -> Unit,
   onOpenGestureStudioForAction: (ActionType) -> Unit,
+  recordedActionsToAppend: List<MacroAction>? = null,
+  onClearRecordedActionsToAppend: () -> Unit = {},
+  replacedActionsFromStepEditor: List<MacroAction>? = null,
+  onClearReplacedActionsFromStepEditor: () -> Unit = {},
+  defaultProfiles: List<DefaultDataProfile> = emptyList(),
+  dataTables: List<DataTableItem> = emptyList(),
+  onOpenStepEditorForMacro: (Macro, Boolean) -> Unit = { _, _ -> },
+  onTestRunMacro: ((Macro) -> Unit)? = null,
   onSaveMacro: (Macro) -> Unit,
   onBack: () -> Unit,
   modifier: Modifier = Modifier,
@@ -202,6 +234,12 @@ fun MacroEditorScreen(
   var description by remember(initialMacro?.id) { mutableStateOf(initialMacro?.description ?: "") }
   var category by remember(initialMacro?.id) {
     mutableStateOf(initialMacro?.category ?: MacroCategory.SYSTEM)
+  }
+  var dataSourceType by remember(initialMacro?.id) {
+    mutableStateOf(initialMacro?.dataSourceType.orEmpty())
+  }
+  var dataSourceId by remember(initialMacro?.id) {
+    mutableStateOf(initialMacro?.dataSourceId.orEmpty())
   }
   val triggers = remember(initialMacro?.id) {
     mutableStateListOf<MacroTrigger>().apply { addAll(initialMacro?.triggers.orEmpty()) }
@@ -277,39 +315,137 @@ fun MacroEditorScreen(
   var activePickerSection by rememberSaveable { mutableStateOf<BlockPickerSection?>(null) }
   var activeToolSheet by remember { mutableStateOf<EditorToolSheet?>(null) }
   var pendingTriggerConfig by remember { mutableStateOf<TriggerType?>(null) }
+  var editingTrigger by remember { mutableStateOf<MacroTrigger?>(null) }
   var pendingActionConfig by remember { mutableStateOf<ActionType?>(null) }
+  var editingAction by remember { mutableStateOf<MacroAction?>(null) }
   var pendingConstraintConfig by remember { mutableStateOf<ConstraintType?>(null) }
+  var editingConstraint by remember { mutableStateOf<MacroConstraint?>(null) }
   var selectedSubordinate by remember { mutableStateOf<SelectedSubordinateBlock?>(null) }
   var copiedBlock by remember { mutableStateOf<CopiedSubordinateBlock?>(null) }
   var helpDialogInfo by remember { mutableStateOf<BlockHelpInfo?>(null) }
   val snackbarHostState = remember { SnackbarHostState() }
   val coroutineScope = rememberCoroutineScope()
+  val editorContext = LocalContext.current
 
   var showDescriptionBar by rememberSaveable { mutableStateOf(false) }
   var isSearchActive by rememberSaveable { mutableStateOf(false) }
   var searchQuery by rememberSaveable { mutableStateOf("") }
   var showMoreMenu by remember { mutableStateOf(false) }
   var showCategoryDialog by rememberSaveable { mutableStateOf(false) }
+  var showCodeViewDialog by remember { mutableStateOf(false) }
+  var codeViewText by remember { mutableStateOf("") }
+  var codeViewError by remember { mutableStateOf<String?>(null) }
 
-  val commitSaveMacro = {
-    haptics.confirm()
+  // Receive recorded actions appended from ActionRecorderScreen(returnToEditor = true)
+  LaunchedEffect(recordedActionsToAppend) {
+    if (recordedActionsToAppend != null) {
+      if (recordedActionsToAppend.isNotEmpty()) {
+        actions.addAll(recordedActionsToAppend)
+        snackbarHostState.showSnackbar("Added ${recordedActionsToAppend.size} recorded action(s)")
+      }
+      onClearRecordedActionsToAppend()
+    }
+  }
+
+  // Sync back edited steps if returning from StepEditorScreen
+  LaunchedEffect(replacedActionsFromStepEditor) {
+    if (replacedActionsFromStepEditor != null) {
+      actions.clear()
+      actions.addAll(replacedActionsFromStepEditor)
+      onClearReplacedActionsFromStepEditor()
+    }
+  }
+
+  val buildDraftMacro: () -> Macro = {
     val finalName = name.trim().ifBlank { "Custom Automation" }
     val finalDesc =
       description.trim().ifBlank {
         "${triggers.size} trigger(s) → ${actions.size} action(s)"
       }
-    val result =
-      (initialMacro ?: Macro(name = finalName, description = finalDesc)).copy(
-        name = finalName,
-        description = finalDesc,
-        category = category,
-        triggers = triggers.toList(),
-        actions = actions.toList(),
-        constraints = constraints.toList(),
-        localVariables = localVariables.toList(),
-      )
-    onSaveMacro(result)
+    (initialMacro ?: Macro(name = finalName, description = finalDesc)).copy(
+      name = finalName,
+      description = finalDesc,
+      category = category,
+      triggers = triggers.toList(),
+      actions = actions.toList(),
+      constraints = constraints.toList(),
+      localVariables = localVariables.toList(),
+      dataSourceType = dataSourceType,
+      dataSourceId = dataSourceId,
+    )
   }
+
+  val commitSaveMacro = {
+    haptics.confirm()
+    onSaveMacro(buildDraftMacro())
+  }
+
+  val exportJsonLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+      if (uri != null) {
+        val jsonText = MacroBackupCodec.exportMacroJson(buildDraftMacro())
+        val written =
+          runCatching {
+            editorContext.contentResolver.openOutputStream(uri)?.use { out ->
+              out.write(jsonText.toByteArray(Charsets.UTF_8))
+            } ?: error("Unable to open destination file")
+          }
+        coroutineScope.launch {
+          snackbarHostState.showSnackbar(
+            if (written.isSuccess) "Exported macro JSON (secrets redacted)"
+            else "Export failed: ${written.exceptionOrNull()?.message ?: "unknown error"}"
+          )
+        }
+      }
+    }
+
+  val importJsonLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      if (uri != null) {
+        val result =
+          runCatching {
+            val raw =
+              editorContext.contentResolver.openInputStream(uri)?.use { input ->
+                input.bufferedReader(Charsets.UTF_8).readText()
+              } ?: error("Unable to read selected file")
+            MacroBackupCodec.importMacrosJson(raw).getOrThrow()
+          }
+        coroutineScope.launch {
+          result
+            .onSuccess { imported ->
+              val first = imported.firstOrNull()
+              if (first == null) {
+                snackbarHostState.showSnackbar("No macros found in backup file")
+              } else {
+                if (name.isBlank()) name = first.name
+                if (description.isBlank()) description = first.description
+                if (actions.isEmpty() && triggers.isEmpty() && constraints.isEmpty()) {
+                  category = first.category
+                  triggers.addAll(first.triggers.map { it.copy(id = UUID.randomUUID().toString()) })
+                  constraints.addAll(first.constraints.map { it.copy(id = UUID.randomUUID().toString()) })
+                  actions.addAll(first.actions.map { it.copy(id = UUID.randomUUID().toString()) })
+                } else {
+                  actions.addAll(first.actions.map { it.copy(id = UUID.randomUUID().toString()) })
+                }
+                first.localVariables.forEach { v ->
+                  if (localVariables.none { it.name.equals(v.name, ignoreCase = true) }) {
+                    localVariables += v.copy(id = UUID.randomUUID().toString())
+                  }
+                }
+                haptics.confirm()
+                snackbarHostState.showSnackbar(
+                  "Imported '${first.name}' (${first.actions.size} action(s))"
+                )
+              }
+            }
+            .onFailure { err ->
+              snackbarHostState.showSnackbar(
+                "Import failed: ${err.message ?: "invalid JSON"}"
+              )
+            }
+        }
+      }
+    }
 
   val normalizedQuery = searchQuery.trim()
   val visibleTriggers =
@@ -399,6 +535,22 @@ fun MacroEditorScreen(
               )
             },
             actions = {
+              if (onTestRunMacro != null && actions.isNotEmpty()) {
+                IconButton(
+                  onClick = {
+                    haptics.confirm()
+                    onTestRunMacro(buildDraftMacro())
+                  },
+                  modifier = Modifier.testTag("editor_test_run_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.PlayArrow,
+                    contentDescription = "Test Run Macro",
+                    tint = MaterialTheme.colorScheme.primary,
+                  )
+                }
+              }
+
               IconButton(
                 onClick = {
                   haptics.click()
@@ -487,6 +639,43 @@ fun MacroEditorScreen(
                         isSearchActive = false
                         searchQuery = ""
                       }
+                    },
+                  )
+                  HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                  DropdownMenuItem(
+                    text = { Text("Code View") },
+                    leadingIcon = { Icon(Icons.Filled.Code, contentDescription = null) },
+                    onClick = {
+                      haptics.click()
+                      showMoreMenu = false
+                      codeViewText = MacroBackupCodec.actionsToCode(actions.toList())
+                      codeViewError = null
+                      showCodeViewDialog = true
+                    },
+                  )
+                  DropdownMenuItem(
+                    text = { Text("Export Macro JSON") },
+                    leadingIcon = { Icon(Icons.Filled.FileUpload, contentDescription = null) },
+                    onClick = {
+                      haptics.click()
+                      showMoreMenu = false
+                      val slug =
+                        name
+                          .trim()
+                          .lowercase()
+                          .replace(Regex("[^a-z0-9]+"), "_")
+                          .trim('_')
+                          .ifBlank { "pulsedroid_macro" }
+                      exportJsonLauncher.launch("$slug.json")
+                    },
+                  )
+                  DropdownMenuItem(
+                    text = { Text("Import Macro JSON") },
+                    leadingIcon = { Icon(Icons.Filled.FileDownload, contentDescription = null) },
+                    onClick = {
+                      haptics.click()
+                      showMoreMenu = false
+                      importJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                     },
                   )
                   HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
@@ -824,6 +1013,39 @@ fun MacroEditorScreen(
               modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             )
           }
+          if (actions.isNotEmpty()) {
+            HorizontalDivider(
+              thickness = 0.5.dp,
+              color = pulseColors.actionAccent.copy(alpha = 0.25f),
+            )
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              FilledTonalButton(
+                onClick = {
+                  haptics.click()
+                  onOpenStepEditorForMacro(buildDraftMacro(), false)
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("editor_edit_steps_button"),
+              ) {
+                Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Edit steps", maxLines = 1, overflow = TextOverflow.Ellipsis)
+              }
+              FilledTonalButton(
+                onClick = {
+                  haptics.click()
+                  onOpenStepEditorForMacro(buildDraftMacro(), true)
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("editor_repeat_run_button"),
+              ) {
+                Icon(Icons.Filled.Repeat, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Repeat run", maxLines = 1, overflow = TextOverflow.Ellipsis)
+              }
+            }
+          }
         }
       }
 
@@ -847,6 +1069,24 @@ fun MacroEditorScreen(
       title = blockTitle,
       sectionLabel = blockSectionLabel,
       isCurrentlyEnabled = isCurrentlyEnabled,
+      onEdit = {
+        haptics.click()
+        when (selection) {
+          is SelectedSubordinateBlock.Trigger -> {
+            editingTrigger = selection.item
+            pendingTriggerConfig = selection.item.type
+          }
+          is SelectedSubordinateBlock.Constraint -> {
+            editingConstraint = selection.item
+            pendingConstraintConfig = selection.item.type
+          }
+          is SelectedSubordinateBlock.Action -> {
+            editingAction = selection.item
+            pendingActionConfig = selection.item.type
+          }
+        }
+        selectedSubordinate = null
+      },
       onDelete = {
         haptics.reject()
         when (selection) {
@@ -959,29 +1199,19 @@ fun MacroEditorScreen(
   }
 
   helpDialogInfo?.let { info ->
-    AlertDialog(
+    PulseDialog(
       onDismissRequest = { helpDialogInfo = null },
-      title = { Text("${info.sectionLabel} Help") },
+      overline = info.sectionLabel,
+      subtitle = info.subtitle,
+      icon = Icons.AutoMirrored.Filled.HelpOutline,
+      title = { Text(info.title) },
       text = {
-        Column(
+        Text(
+          text = info.details,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
           modifier = Modifier.verticalScroll(rememberScrollState()),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          Text(
-            text = info.title,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-          )
-          Text(
-            text = info.subtitle,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.primary,
-          )
-          Text(
-            text = info.details,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
+        )
       },
       confirmButton = {
         TextButton(onClick = { helpDialogInfo = null }) {
@@ -993,19 +1223,16 @@ fun MacroEditorScreen(
   }
 
   if (showCategoryDialog) {
-    AlertDialog(
+    PulseDialog(
       onDismissRequest = { showCategoryDialog = false },
+      icon = Icons.Filled.Category,
+      subtitle = "Choose how this macro is grouped in your library.",
       title = { Text("Macro Category") },
       text = {
         Column(
           modifier = Modifier.verticalScroll(rememberScrollState()),
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          Text(
-            text = "Choose how this macro is grouped in your library.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
           ExpressiveConnectedFilterGroup(
             items = MacroCategory.entries.filter { it != MacroCategory.ALL },
             selectedItem = if (category == MacroCategory.ALL) MacroCategory.SYSTEM else category,
@@ -1028,12 +1255,96 @@ fun MacroEditorScreen(
   pendingTriggerConfig?.let { type ->
     TriggerConfigDialog(
       type = type,
-      onDismiss = { pendingTriggerConfig = null },
+      editingTrigger = editingTrigger,
+      onDismiss = {
+        pendingTriggerConfig = null
+        editingTrigger = null
+      },
       onConfirm = { trig ->
         haptics.confirm()
-        triggers += trig
+        val prev = editingTrigger
+        if (prev != null) {
+          val idx = triggers.indexOfFirst { it.id == prev.id }
+          if (idx >= 0) {
+            triggers[idx] = trig.copy(id = prev.id, isEnabled = prev.isEnabled)
+          } else {
+            triggers += trig
+          }
+        } else {
+          triggers += trig
+        }
         pendingTriggerConfig = null
+        editingTrigger = null
         activePickerSection = null
+      },
+    )
+  }
+
+  if (showCodeViewDialog) {
+    PulseDialog(
+      onDismissRequest = { showCodeViewDialog = false },
+      modifier = Modifier.testTag("macro_code_view_dialog"),
+      icon = Icons.Filled.Code,
+      subtitle = "ACTION_TYPE | Label | key=val; key2=val2 (//DISABLED to skip)",
+      title = { Text("Macro Code View") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          if (codeViewError != null) {
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = MaterialTheme.colorScheme.errorContainer,
+              modifier = Modifier.fillMaxWidth().testTag("code_view_error_banner"),
+            ) {
+              Text(
+                text = codeViewError.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.padding(10.dp),
+              )
+            }
+          }
+          OutlinedTextField(
+            value = codeViewText,
+            onValueChange = {
+              codeViewText = it
+              if (codeViewError != null) codeViewError = null
+            },
+            textStyle = CodeTextStyle,
+            minLines = 6,
+            maxLines = 12,
+            modifier = Modifier.fillMaxWidth().testTag("code_view_input"),
+          )
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            when (val parsed = MacroBackupCodec.parseCodeToActions(codeViewText)) {
+              is MacroCodeParseResult.Success -> {
+                haptics.confirm()
+                actions.clear()
+                actions.addAll(parsed.actions)
+                showCodeViewDialog = false
+                codeViewError = null
+                coroutineScope.launch {
+                  snackbarHostState.showSnackbar("Applied ${parsed.actions.size} action(s) from Code View")
+                }
+              }
+              is MacroCodeParseResult.Failure -> {
+                haptics.reject()
+                codeViewError = "Line ${parsed.lineNumber}: ${parsed.message}"
+              }
+            }
+          },
+          modifier = Modifier.testTag("code_view_apply_button"),
+        ) {
+          Text("Apply")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showCodeViewDialog = false }) {
+          Text("Cancel")
+        }
       },
     )
   }
@@ -1041,17 +1352,43 @@ fun MacroEditorScreen(
   pendingActionConfig?.let { type ->
     ActionConfigDialog(
       type = type,
+      editingAction = editingAction,
       availableScripts = availableScripts,
+      existingMacros = existingMacros.filter { it.id != initialMacro?.id },
+      defaultProfiles = defaultProfiles,
+      dataTables = dataTables,
+      initialDataSourceType = dataSourceType,
+      initialDataSourceId = dataSourceId,
+      availableVariables =
+        (localVariables.map { it.name } + globalVariables.map { it.name })
+          .map { it.trim() }
+          .filter { it.isNotEmpty() }
+          .distinctBy { it.lowercase() },
       onOpenGestureStudio = {
         pendingActionConfig = null
+        editingAction = null
         activePickerSection = null
         onOpenGestureStudioForAction(type)
       },
-      onDismiss = { pendingActionConfig = null },
+      onDismiss = {
+        pendingActionConfig = null
+        editingAction = null
+      },
       onConfirm = { act ->
         haptics.confirm()
-        actions += act
+        val prev = editingAction
+        if (prev != null) {
+          val idx = actions.indexOfFirst { it.id == prev.id }
+          if (idx >= 0) {
+            actions[idx] = act.copy(id = prev.id, isEnabled = prev.isEnabled)
+          } else {
+            actions += act
+          }
+        } else {
+          actions += act
+        }
         pendingActionConfig = null
+        editingAction = null
         activePickerSection = null
       },
     )
@@ -1060,11 +1397,26 @@ fun MacroEditorScreen(
   pendingConstraintConfig?.let { type ->
     ConstraintConfigDialog(
       type = type,
-      onDismiss = { pendingConstraintConfig = null },
+      editingConstraint = editingConstraint,
+      onDismiss = {
+        pendingConstraintConfig = null
+        editingConstraint = null
+      },
       onConfirm = { con ->
         haptics.confirm()
-        constraints += con
+        val prev = editingConstraint
+        if (prev != null) {
+          val idx = constraints.indexOfFirst { it.id == prev.id }
+          if (idx >= 0) {
+            constraints[idx] = con.copy(id = prev.id, isEnabled = prev.isEnabled)
+          } else {
+            constraints += con
+          }
+        } else {
+          constraints += con
+        }
         pendingConstraintConfig = null
+        editingConstraint = null
         activePickerSection = null
       },
     )
@@ -1694,6 +2046,18 @@ private fun SubordinateActionRow(
             RoundedCornerShape(999.dp),
           )
     )
+    Surface(
+      shape = RoundedCornerShape(10.dp),
+      color = accentColor.copy(alpha = if (action.isEnabled) 0.14f else 0.08f),
+      modifier = Modifier.size(34.dp),
+    ) {
+      Icon(
+        imageVector = resolveActionIcon(action.type, action.label),
+        contentDescription = action.label,
+        tint = accentColor.copy(alpha = if (action.isEnabled) 1f else 0.55f),
+        modifier = Modifier.padding(7.dp),
+      )
+    }
     Column(modifier = Modifier.weight(1f)) {
       Text(
         text = "${index + 1}. ${action.label}",
@@ -1731,6 +2095,7 @@ private fun SubordinateOptionsDialog(
   title: String,
   sectionLabel: String,
   isCurrentlyEnabled: Boolean,
+  onEdit: (() -> Unit)? = null,
   onDelete: () -> Unit,
   onCut: () -> Unit,
   onCopy: () -> Unit,
@@ -1738,71 +2103,97 @@ private fun SubordinateOptionsDialog(
   onHelp: () -> Unit,
   onDismiss: () -> Unit,
 ) {
-  AlertDialog(
+  PulseDialog(
     onDismissRequest = onDismiss,
     modifier = Modifier.testTag("subordinate_options_dialog"),
+    overline = sectionLabel,
     title = {
-      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-          text = sectionLabel,
-          style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.primary,
-        )
-        Text(
-          text = title,
-          style = MaterialTheme.typography.titleLarge,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis,
-        )
-      }
+      Text(
+        text = title,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+      )
     },
     text = {
       Column(
-        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        SubordinateDialogOptionRow(
-          label = "Delete",
-          icon = Icons.Filled.DeleteOutline,
-          tint = MaterialTheme.colorScheme.error,
-          onClick = onDelete,
-          modifier = Modifier.testTag("block_dialog_delete"),
-        )
-        SubordinateDialogOptionRow(
-          label = "Cut",
-          icon = Icons.Filled.ContentCut,
-          tint = MaterialTheme.colorScheme.onSurface,
-          onClick = onCut,
-          modifier = Modifier.testTag("block_dialog_cut"),
-        )
-        SubordinateDialogOptionRow(
-          label = "Copy",
-          icon = Icons.Filled.ContentCopy,
-          tint = MaterialTheme.colorScheme.onSurface,
-          onClick = onCopy,
-          modifier = Modifier.testTag("block_dialog_copy"),
-        )
-        SubordinateDialogOptionRow(
-          label = if (isCurrentlyEnabled) "Disable" else "Enable",
-          icon =
-            if (isCurrentlyEnabled) Icons.Filled.Block
-            else Icons.Filled.CheckCircleOutline,
-          tint = MaterialTheme.colorScheme.onSurface,
-          onClick = onToggleEnabled,
-          modifier = Modifier.testTag("block_dialog_disable"),
-        )
-        SubordinateDialogOptionRow(
-          label = "Help",
-          icon = Icons.AutoMirrored.Filled.HelpOutline,
-          tint = MaterialTheme.colorScheme.primary,
-          onClick = onHelp,
-          modifier = Modifier.testTag("block_dialog_help"),
-        )
+        if (onEdit != null) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            SubordinateDialogOptionRow(
+              label = "Edit",
+              icon = Icons.Filled.Edit,
+              tint = MaterialTheme.colorScheme.primary,
+              onClick = onEdit,
+              modifier = Modifier.weight(1f).testTag("block_dialog_edit"),
+            )
+            SubordinateDialogOptionRow(
+              label = "Help",
+              icon = Icons.AutoMirrored.Filled.HelpOutline,
+              tint = MaterialTheme.colorScheme.primary,
+              onClick = onHelp,
+              modifier = Modifier.weight(1f).testTag("block_dialog_help"),
+            )
+          }
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          SubordinateDialogOptionRow(
+            label = "Cut",
+            icon = Icons.Filled.ContentCut,
+            tint = MaterialTheme.colorScheme.onSurface,
+            onClick = onCut,
+            modifier = Modifier.weight(1f).testTag("block_dialog_cut"),
+          )
+          SubordinateDialogOptionRow(
+            label = "Copy",
+            icon = Icons.Filled.ContentCopy,
+            tint = MaterialTheme.colorScheme.onSurface,
+            onClick = onCopy,
+            modifier = Modifier.weight(1f).testTag("block_dialog_copy"),
+          )
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          SubordinateDialogOptionRow(
+            label = if (isCurrentlyEnabled) "Disable" else "Enable",
+            icon =
+              if (isCurrentlyEnabled) Icons.Filled.Block
+              else Icons.Filled.CheckCircleOutline,
+            tint = MaterialTheme.colorScheme.onSurface,
+            onClick = onToggleEnabled,
+            modifier = Modifier.weight(1f).testTag("block_dialog_disable"),
+          )
+          SubordinateDialogOptionRow(
+            label = "Delete",
+            icon = Icons.Filled.DeleteOutline,
+            tint = MaterialTheme.colorScheme.error,
+            onClick = onDelete,
+            modifier = Modifier.weight(1f).testTag("block_dialog_delete"),
+          )
+        }
+        if (onEdit == null) {
+          SubordinateDialogOptionRow(
+            label = "Help",
+            icon = Icons.AutoMirrored.Filled.HelpOutline,
+            tint = MaterialTheme.colorScheme.primary,
+            onClick = onHelp,
+            modifier = Modifier.fillMaxWidth().testTag("block_dialog_help"),
+          )
+        }
       }
     },
     confirmButton = {
       TextButton(onClick = onDismiss) {
-        Text("Cancel")
+        Text("Close")
       }
     },
   )
@@ -1818,14 +2209,14 @@ private fun SubordinateDialogOptionRow(
 ) {
   Surface(
     onClick = onClick,
-    shape = RoundedCornerShape(15.dp),
+    shape = RoundedCornerShape(12.dp),
     color = MaterialTheme.colorScheme.surfaceContainerLow,
-    modifier = modifier.fillMaxWidth(),
+    modifier = modifier,
   ) {
     Row(
-      modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 12.dp),
+      modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       Icon(
         imageVector = icon,
@@ -1886,27 +2277,58 @@ private fun buildBlockHelpInfo(selection: SelectedSubordinateBlock): BlockHelpIn
 @Composable
 private fun TriggerConfigDialog(
   type: TriggerType,
+  editingTrigger: MacroTrigger? = null,
   onDismiss: () -> Unit,
   onConfirm: (MacroTrigger) -> Unit,
 ) {
   val haptics = LocalHapticEngine.current
-  val initialCalendar = remember { Calendar.getInstance() }
-  var scheduleHour by remember { mutableIntStateOf(initialCalendar.get(Calendar.HOUR_OF_DAY)) }
-  var scheduleMinute by remember { mutableIntStateOf(initialCalendar.get(Calendar.MINUTE)) }
-  var scheduleSecond by remember { mutableIntStateOf(0) }
-  var sliderValue by remember { mutableFloatStateOf(20f) }
-  var boolOption by remember { mutableStateOf(true) }
-  var textInput by remember { mutableStateOf("") }
+  val initParams = editingTrigger?.params.orEmpty()
+  var sliderValue by remember(type, editingTrigger?.id) {
+    mutableFloatStateOf((initParams["threshold"]?.toFloatOrNull() ?: 20f).coerceIn(5f, 95f))
+  }
+  var boolOption by remember(type, editingTrigger?.id) {
+    val parsed =
+      when (type) {
+        TriggerType.BATTERY_LEVEL -> !initParams["mode"].equals("BELOW", ignoreCase = true)
+        TriggerType.CHARGING_STATE -> initParams["charging"]?.toBooleanStrictOrNull() ?: true
+        TriggerType.WIFI_STATE -> initParams["connected"]?.toBooleanStrictOrNull() ?: true
+        TriggerType.SCREEN_STATE -> !initParams["state"].equals("OFF", ignoreCase = true)
+        TriggerType.HEADSET_PLUG -> initParams["plugged"]?.toBooleanStrictOrNull() ?: true
+        else -> true
+      }
+    mutableStateOf(parsed)
+  }
+  var textInput by remember(type, editingTrigger?.id) {
+    val initialText =
+      when (type) {
+        TriggerType.APP_LAUNCHED -> initParams["packageName"].orEmpty()
+        TriggerType.NOTIFICATION_RECEIVED -> initParams["contains"].orEmpty()
+        else -> ""
+      }
+    mutableStateOf(initialText)
+  }
+  val initialCal = remember { Calendar.getInstance() }
+  var scheduleHour by remember(type, editingTrigger?.id) {
+    mutableIntStateOf(initParams["hour"]?.toIntOrNull()?.coerceIn(0, 23) ?: initialCal.get(Calendar.HOUR_OF_DAY))
+  }
+  var scheduleMinute by remember(type, editingTrigger?.id) {
+    mutableIntStateOf(initParams["minute"]?.toIntOrNull()?.coerceIn(0, 59) ?: initialCal.get(Calendar.MINUTE))
+  }
+  var scheduleSecond by remember(type, editingTrigger?.id) {
+    mutableIntStateOf(initParams["second"]?.toIntOrNull()?.coerceIn(0, 59) ?: 0)
+  }
 
-  AlertDialog(
+  PulseDialog(
     onDismissRequest = onDismiss,
-    title = { Text(type.title) },
+    overline = "Trigger • ${type.category}",
+    subtitle = type.subtitle,
+    icon = Icons.Filled.Bolt,
+    title = { Text(if (editingTrigger != null) "Edit ${type.title}" else type.title) },
     text = {
       Column(
         modifier = Modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Text(type.subtitle, style = MaterialTheme.typography.bodyMedium)
         when (type) {
           TriggerType.BATTERY_LEVEL -> {
             Text("Threshold: ${sliderValue.roundToInt()}%")
@@ -1945,6 +2367,11 @@ private fun TriggerConfigDialog(
                 scheduleMinute = m
                 scheduleSecond = s
               },
+            )
+            Text(
+              text = "Runs automatically every day at ${formatScheduleTime12h(scheduleHour, scheduleMinute, scheduleSecond)} while the automation engine is active.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
           TriggerType.CHARGING_STATE,
@@ -2018,20 +2445,21 @@ private fun TriggerConfigDialog(
                 )
               }
               TriggerType.TIME_INTERVAL -> {
-                val formatted12 = formatScheduleTime12h(scheduleHour, scheduleMinute, scheduleSecond)
-                val formatted24 = formatScheduleTime24h(scheduleHour, scheduleMinute, scheduleSecond)
+                val time12 = formatScheduleTime12h(scheduleHour, scheduleMinute, scheduleSecond)
+                val time24 = formatScheduleTime24h(scheduleHour, scheduleMinute, scheduleSecond)
                 MacroTrigger(
-                  id,
-                  type,
-                  "At $formatted12",
-                  "Daily schedule ($formatted24)",
-                  mapOf(
-                    "scheduleMode" to "CLOCK",
-                    "hour" to scheduleHour.toString(),
-                    "minute" to scheduleMinute.toString(),
-                    "second" to scheduleSecond.toString(),
-                    "scheduleTime" to formatted24,
-                  ),
+                  id = id,
+                  type = TriggerType.TIME_INTERVAL,
+                  label = "Schedule $time12",
+                  summary = "Daily at $time24",
+                  params =
+                    mapOf(
+                      "scheduleMode" to "CLOCK",
+                      "hour" to scheduleHour.toString(),
+                      "minute" to scheduleMinute.toString(),
+                      "second" to scheduleSecond.toString(),
+                      "timeLabel" to time12,
+                    ),
                 )
               }
               TriggerType.CHARGING_STATE ->
@@ -2083,10 +2511,15 @@ private fun TriggerConfigDialog(
               TriggerType.MANUAL_QUICK ->
                 MacroTrigger(id, type, "Manual / Quick Run", "On-Demand")
             }
-          onConfirm(trigger)
+          onConfirm(
+            trigger.copy(
+              id = editingTrigger?.id ?: trigger.id,
+              isEnabled = editingTrigger?.isEnabled ?: trigger.isEnabled,
+            )
+          )
         }
       ) {
-        Text("Add Trigger")
+        Text(if (editingTrigger != null) "Save Changes" else "Add Trigger")
       }
     },
     dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
@@ -2104,14 +2537,52 @@ private enum class ClickTargetMode(
   VIEW_ID("View ID", "Find and click by Android resource ID"),
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ActionConfigDialog(
   type: ActionType,
+  editingAction: MacroAction? = null,
   availableScripts: List<CustomScript>,
+  existingMacros: List<Macro> = emptyList(),
+  defaultProfiles: List<DefaultDataProfile> = emptyList(),
+  dataTables: List<DataTableItem> = emptyList(),
+  initialDataSourceType: String = "",
+  initialDataSourceId: String = "",
+  availableVariables: List<String> = emptyList(),
   onOpenGestureStudio: () -> Unit,
   onDismiss: () -> Unit,
   onConfirm: (MacroAction) -> Unit,
 ) {
+  val extState = rememberExtendedActionConfigState(type)
+  LaunchedEffect(type, editingAction?.id, initialDataSourceType, initialDataSourceId, defaultProfiles, dataTables) {
+    if (
+      type == ActionType.READ_AND_FILL_MY_DATA &&
+        editingAction == null &&
+        extState.myDataSourceId.isBlank()
+    ) {
+      if (initialDataSourceType == "TABLE" && dataTables.any { it.id == initialDataSourceId }) {
+        val t = dataTables.first { it.id == initialDataSourceId }
+        extState.myDataSourceType = "TABLE"
+        extState.myDataSourceId = t.id
+        extState.myDataSourceName = t.name
+      } else if (initialDataSourceType == "PROFILE" && defaultProfiles.any { it.id == initialDataSourceId }) {
+        val p = defaultProfiles.first { it.id == initialDataSourceId }
+        extState.myDataSourceType = "PROFILE"
+        extState.myDataSourceId = p.id
+        extState.myDataSourceName = p.name
+      } else if (dataTables.isNotEmpty()) {
+        val t = dataTables.first()
+        extState.myDataSourceType = "TABLE"
+        extState.myDataSourceId = t.id
+        extState.myDataSourceName = t.name
+      } else if (defaultProfiles.isNotEmpty()) {
+        val p = defaultProfiles.first()
+        extState.myDataSourceType = "PROFILE"
+        extState.myDataSourceId = p.id
+        extState.myDataSourceName = p.name
+      }
+    }
+  }
   val haptics = LocalHapticEngine.current
   val context = LocalContext.current
   val isAccessibilityConnected by PulseAccessibilityService.isConnected.collectAsStateWithLifecycle()
@@ -2149,6 +2620,26 @@ private fun ActionConfigDialog(
   var clickMode by remember(type) { mutableStateOf(ClickTargetMode.XY_LOCATION) }
   var appPackage by remember(type) { mutableStateOf("") }
   var appLabel by remember(type) { mutableStateOf("") }
+  var appSearchQuery by remember(type) { mutableStateOf("") }
+  var scrollDirection by remember(type) { mutableStateOf("DOWN") }
+  var scrollDistancePct by remember(type) { mutableFloatStateOf(55f) }
+  var scrollDurationMs by remember(type) { mutableStateOf("350") }
+  var waitDelayMsStr by remember(type) { mutableStateOf("1000") }
+  var timeoutSecStr by remember(type) {
+    mutableStateOf(
+      when (type) {
+        ActionType.WAIT_FOR_OTP -> "45"
+        ActionType.WAIT_FOR_NETWORK -> "15"
+        ActionType.PAUSE_FOR_USER -> "0"
+        else -> "8"
+      }
+    )
+  }
+  var pauseOnTimeoutMode by remember(type) { mutableStateOf("STOP") }
+  var airplaneOn by remember(type) { mutableStateOf(true) }
+  var otpRegexStr by remember(type) {
+    mutableStateOf(com.example.engine.OtpExtractor.DEFAULT_OTP_REGEX)
+  }
   var capturedViewId by remember(type) { mutableStateOf("") }
   var capturedElementText by remember(type) { mutableStateOf("") }
   var pasteUseCustomText by remember(type) { mutableStateOf(false) }
@@ -2196,6 +2687,166 @@ private fun ActionConfigDialog(
   var rotateDurationStr by remember(type) { mutableStateOf("520") }
   var rotateBlockUntilComplete by remember(type) { mutableStateOf(true) }
 
+  var onFailPolicy by remember(type, editingAction?.id) {
+    mutableStateOf(editingAction?.params?.get("onFail").orEmpty().ifBlank { "SKIP" }.uppercase())
+  }
+  var onFailRetryCountStr by remember(type, editingAction?.id) {
+    mutableStateOf(editingAction?.params?.get("onFailRetryCount").orEmpty().ifBlank { "2" })
+  }
+  var onFailJumpStepStr by remember(type, editingAction?.id) {
+    mutableStateOf(editingAction?.params?.get("onFailJumpStep").orEmpty().ifBlank { "1" })
+  }
+  var stepTimeoutSecStr by remember(type, editingAction?.id) {
+    val ms = editingAction?.params?.get("stepTimeoutMs")?.toLongOrNull()
+    mutableStateOf(if (ms != null && ms > 0L) ((ms + 500L) / 1000L).toString() else "")
+  }
+  var showOnFailOptions by remember(type, editingAction?.id) {
+    val hasCustom =
+      editingAction?.params?.get("onFail").orEmpty().let { it.isNotBlank() && it != "SKIP" } ||
+        !editingAction?.params?.get("stepTimeoutMs").isNullOrBlank()
+    mutableStateOf(hasCustom)
+  }
+
+  LaunchedEffect(editingAction?.id) {
+    val edit = editingAction ?: return@LaunchedEffect
+    val p = edit.params
+    if (type in EXTENDED_ACTION_TYPES) {
+      populateExtendedActionConfigState(extState, edit)
+    }
+    when (type) {
+      ActionType.SET_BRIGHTNESS -> sliderVal = (p["percent"]?.toFloatOrNull() ?: 65f).coerceIn(5f, 100f)
+      ActionType.SET_VOLUME -> {
+        sliderVal = (p["percent"]?.toFloatOrNull() ?: 65f).coerceIn(5f, 100f)
+        textA = p["stream"].orEmpty().ifBlank { "MEDIA" }
+      }
+      ActionType.SET_AUTO_ROTATE, ActionType.SET_DND_MODE ->
+        boolOption = p["enabled"]?.toBooleanStrictOrNull() ?: true
+      ActionType.TOGGLE_FLASHLIGHT ->
+        boolOption = !p["mode"].equals("OFF", ignoreCase = true)
+      ActionType.SCREEN_TAP, ActionType.LONG_PRESS, ActionType.CONTEXT_CLICK -> {
+        clickMode =
+          runCatching { ClickTargetMode.valueOf(p["clickMode"].orEmpty()) }
+            .getOrDefault(ClickTargetMode.XY_LOCATION)
+        p["x"]?.let { xStr = it }
+        p["y"]?.let { yStr = it }
+        p["durationMs"]?.let { holdDurationStr = it }
+        p["appPackage"]?.let { appPackage = it }
+        p["viewId"]?.let { capturedViewId = it }
+        p["targetText"]?.let {
+          capturedElementText = it
+          if (clickMode == ClickTargetMode.TEXT_CONTENT) textA = it
+        }
+      }
+      ActionType.PASTE_TEXT -> {
+        pasteUseCustomText = p["pasteSource"].equals("CUSTOM_TEXT", ignoreCase = true)
+        pasteCustomText = p["customText"].orEmpty()
+        pasteClearExisting = p["clearExisting"]?.toBooleanStrictOrNull() ?: false
+        pasteTargetViewId = p["pasteTarget"].equals("VIEW_ID", ignoreCase = true)
+        capturedViewId = p["viewId"].orEmpty()
+      }
+      ActionType.SCREEN_SWIPE -> {
+        gestureUsePercentage = p["coordUnit"].equals("PERCENTAGE", ignoreCase = true)
+        gestureTwoFinger = p["fingers"].equals("TWO_FINGER", ignoreCase = true)
+        gestureShowTouchLocation = p["showTouchLocation"]?.toBooleanStrictOrNull() ?: true
+        gestureBlockUntilComplete = p["blockUntilComplete"]?.toBooleanStrictOrNull() ?: true
+        p["startX"]?.let { xStr = it }
+        p["startY"]?.let { yStr = it }
+        p["endX"]?.let { endXStr = it }
+        p["endY"]?.let { endYStr = it }
+        p["durationMs"]?.let { textB = it }
+      }
+      ActionType.GESTURE_SEQUENCE -> {
+        seqUsePercentage = p["coordUnit"].equals("PERCENTAGE", ignoreCase = true)
+        seqShowTouchLocation = p["showTouchLocation"]?.toBooleanStrictOrNull() ?: true
+        seqShowTouchOverlay = p["showTouchOverlay"]?.toBooleanStrictOrNull() ?: true
+        seqBlockUntilComplete = p["blockUntilComplete"]?.toBooleanStrictOrNull() ?: true
+        p["startX"]?.let { seqStartX = it }
+        p["startY"]?.let { seqStartY = it }
+        p["durationMs"]?.let { seqDurationStr = it }
+        p["swipes"]?.split(';')?.mapNotNull { seg ->
+          val parts = seg.split(',')
+          if (parts.size == 2) GestureSwipePoint(parts[0].trim(), parts[1].trim()) else null
+        }?.takeIf { it.isNotEmpty() }?.let { seqSwipes = it }
+      }
+      ActionType.PINCH_ZOOM -> {
+        pinchUsePercentage = p["coordUnit"].equals("PERCENTAGE", ignoreCase = true)
+        pinchShowTouchLocation = p["showTouchLocation"]?.toBooleanStrictOrNull() ?: true
+        pinchShowTouchOverlay = p["showTouchOverlay"]?.toBooleanStrictOrNull() ?: true
+        pinchBlockUntilComplete = p["blockUntilComplete"]?.toBooleanStrictOrNull() ?: true
+        pinchZoomIn = !p["mode"].equals("OUT", ignoreCase = true)
+        p["point1X"]?.let { pinchPoint1X = it }
+        p["point1Y"]?.let { pinchPoint1Y = it }
+        p["point2X"]?.let { pinchPoint2X = it }
+        p["point2Y"]?.let { pinchPoint2Y = it }
+        p["zoomAmountPercent"]?.let { pinchZoomAmountPercent = it }
+        p["durationMs"]?.let { pinchDurationStr = it }
+      }
+      ActionType.TWO_FINGER_ROTATE -> {
+        rotateUsePercentage = p["coordUnit"].equals("PERCENTAGE", ignoreCase = true)
+        rotateShowTouchLocation = p["showTouchLocation"]?.toBooleanStrictOrNull() ?: true
+        rotateShowTouchOverlay = p["showTouchOverlay"]?.toBooleanStrictOrNull() ?: true
+        rotateBlockUntilComplete = p["blockUntilComplete"]?.toBooleanStrictOrNull() ?: true
+        p["point1X"]?.let { rotatePoint1X = it }
+        p["point1Y"]?.let { rotatePoint1Y = it }
+        p["point2X"]?.let { rotatePoint2X = it }
+        p["point2Y"]?.let { rotatePoint2Y = it }
+        p["rotationDegrees"]?.let { rotateDegreesStr = it }
+        p["durationMs"]?.let { rotateDurationStr = it }
+      }
+      ActionType.CLICK_NODE_BY_TEXT -> textA = p["targetText"].orEmpty()
+      ActionType.INPUT_TEXT -> textA = p["text"].orEmpty()
+      ActionType.SCROLL -> {
+        scrollDirection = p["direction"].orEmpty().ifBlank { "DOWN" }
+        scrollDistancePct = (p["distancePercent"]?.toFloatOrNull() ?: 55f).coerceIn(20f, 90f)
+        scrollDurationMs = p["durationMs"].orEmpty().ifBlank { "350" }
+      }
+      ActionType.WAIT_DELAY -> waitDelayMsStr = p["delayMs"].orEmpty().ifBlank { "1000" }
+      ActionType.WAIT_FOR_ELEMENT, ActionType.IF_EXISTS_CLICK -> {
+        textA = p["targetText"].orEmpty().ifBlank { p["waitText"].orEmpty() }
+        val ms = p["timeoutMs"]?.toLongOrNull() ?: 8000L
+        timeoutSecStr = (ms / 1000L).coerceAtLeast(1L).toString()
+      }
+      ActionType.PAUSE_FOR_USER -> {
+        textA = p["pauseMessage"].orEmpty().ifBlank { p["message"].orEmpty() }
+        val ms = p["pauseTimeoutMs"]?.toLongOrNull() ?: 0L
+        timeoutSecStr = (ms / 1000L).toString()
+        pauseOnTimeoutMode = p["pauseOnTimeout"].orEmpty().ifBlank { "STOP" }
+      }
+      ActionType.WAIT_FOR_NETWORK -> {
+        val ms = p["timeoutMs"]?.toLongOrNull() ?: 15_000L
+        timeoutSecStr = (ms / 1000L).coerceAtLeast(1L).toString()
+      }
+      ActionType.WAIT_FOR_OTP -> {
+        textA = p["otpPackageFilter"].orEmpty()
+        otpRegexStr = p["otpRegex"].orEmpty().ifBlank { com.example.engine.OtpExtractor.DEFAULT_OTP_REGEX }
+        val ms = p["timeoutMs"]?.toLongOrNull() ?: 45_000L
+        timeoutSecStr = (ms / 1000L).coerceAtLeast(5L).toString()
+      }
+      ActionType.AIRPLANE_MODE ->
+        airplaneOn = p["airplaneModeEnabled"]?.toBooleanStrictOrNull() ?: true
+      ActionType.HAPTIC_VIBRATE ->
+        sliderVal = ((p["durationMs"]?.toFloatOrNull() ?: 325f) / 5f).coerceIn(5f, 100f)
+      ActionType.SHOW_NOTIFICATION -> {
+        textA = p["title"].orEmpty()
+        textB = p["body"].orEmpty()
+      }
+      ActionType.LAUNCH_APP, ActionType.CLEAR_APP_DATA, ActionType.FORCE_STOP_APP -> {
+        textA = p["packageName"].orEmpty().ifBlank { p["clearAppDataPackage"].orEmpty() }
+        appPackage = textA
+        appLabel = p["appName"].orEmpty()
+      }
+      ActionType.HTTP_WEBHOOK -> textA = p["url"].orEmpty()
+      ActionType.RUN_CUSTOM_SCRIPT -> {
+        textA = p["code"].orEmpty()
+        val sName = p["scriptName"]
+        if (!sName.isNullOrBlank()) {
+          selectedScript = availableScripts.firstOrNull { it.name == sName }
+        }
+      }
+      else -> Unit
+    }
+  }
+
   LaunchedEffect(capturedTarget) {
     val target = capturedTarget ?: return@LaunchedEffect
     appPackage = target.packageName
@@ -2204,8 +2855,19 @@ private fun ActionConfigDialog(
     capturedElementText = target.text
     xStr = target.x.toString()
     yStr = target.y.toString()
+    val pickedHintOrText = target.hint.ifBlank { target.text.ifBlank { target.viewId } }
     if (target.text.isNotBlank()) {
       textA = target.text
+    }
+    if (pickedHintOrText.isNotBlank()) {
+      when (type) {
+        ActionType.READ_AND_FILL_MY_DATA -> extState.myDataPlaceholder = pickedHintOrText
+        ActionType.WAIT_ELEMENT_GONE,
+        ActionType.SCROLL_UNTIL_FOUND -> extState.targetText = pickedHintOrText
+        ActionType.READ_SCREEN_TEXT -> extState.query = pickedHintOrText
+        ActionType.IF_CONDITION -> extState.opA = pickedHintOrText
+        else -> Unit
+      }
     }
     PulseAccessibilityService.consumeCapturedTarget()
   }
@@ -2232,11 +2894,15 @@ private fun ActionConfigDialog(
         (!pasteUseCustomText || pasteCustomText.isNotBlank()) &&
           (!pasteTargetViewId || capturedViewId.isNotBlank())
       ActionType.CLICK_NODE_BY_TEXT,
+      ActionType.WAIT_FOR_ELEMENT,
+      ActionType.IF_EXISTS_CLICK,
       ActionType.INPUT_TEXT,
       ActionType.LAUNCH_APP,
+      ActionType.CLEAR_APP_DATA,
+      ActionType.FORCE_STOP_APP,
       ActionType.RUN_CUSTOM_SCRIPT -> textA.isNotBlank()
       ActionType.GESTURE_SEQUENCE -> seqSwipes.isNotEmpty()
-      else -> true
+      else -> if (type in EXTENDED_ACTION_TYPES) isExtendedActionValid(type, extState) else true
     }
 
   val launchScreenPicker: (PulseAccessibilityService.ScreenCaptureMode) -> Unit = { mode ->
@@ -2244,15 +2910,18 @@ private fun ActionConfigDialog(
     PulseAccessibilityService.beginScreenCapture(context, mode)
   }
 
-  AlertDialog(
+  PulseDialog(
     onDismissRequest = onDismiss,
-    title = { Text(type.title) },
+    overline = "Action",
+    subtitle = type.subtitle,
+    icon = resolveActionIcon(type),
+    title = { Text(if (editingAction != null) "Edit ${type.title}" else type.title) },
+    maxHeightFraction = 0.86f,
     text = {
       Column(
         modifier = Modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Text(type.subtitle, style = MaterialTheme.typography.bodySmall)
         when (type) {
           ActionType.SET_BRIGHTNESS, ActionType.SET_VOLUME -> {
             Text("Level: ${sliderVal.roundToInt()}%")
@@ -2926,17 +3595,197 @@ private fun ActionConfigDialog(
               modifier = Modifier.fillMaxWidth(),
             )
           }
-          ActionType.WAIT_DELAY -> {
-            val ms = (sliderVal * 30f).roundToInt().coerceAtLeast(100)
-            Text("Delay: ${ms}ms")
+          ActionType.SCROLL -> {
+            Text(
+              text = "Direction",
+              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            )
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              listOf(
+                "DOWN" to "Down",
+                "UP" to "Up",
+                "LEFT" to "Left",
+                "RIGHT" to "Right",
+              ).forEach { (dirKey, dirLabel) ->
+                FilterChip(
+                  selected = scrollDirection == dirKey,
+                  onClick = {
+                    scrollDirection = dirKey
+                    haptics.tick()
+                  },
+                  leadingIcon = {
+                    Icon(
+                      imageVector = resolveActionIcon(ActionType.SCROLL, "Scroll $dirLabel"),
+                      contentDescription = null,
+                      modifier = Modifier.size(16.dp),
+                    )
+                  },
+                  label = { Text(dirLabel) },
+                  modifier = Modifier.testTag("scroll_dir_$dirKey"),
+                )
+              }
+            }
+            Text("Distance: ${scrollDistancePct.roundToInt()}%")
             Slider(
-              value = sliderVal,
+              value = scrollDistancePct,
               onValueChange = {
-                sliderVal = it
+                scrollDistancePct = it
                 haptics.tick()
               },
-              valueRange = 5f..100f,
+              valueRange = 20f..90f,
             )
+            OutlinedTextField(
+              value = scrollDurationMs,
+              onValueChange = { scrollDurationMs = it.filter { ch -> ch.isDigit() }.take(4) },
+              label = { Text("Duration (ms)") },
+              placeholder = { Text("350") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("scroll_duration_input"),
+            )
+          }
+          ActionType.WAIT_DELAY -> {
+            val ms = waitDelayMsStr.toIntOrNull()?.coerceIn(50, 30_000) ?: 1000
+            Text(
+              text =
+                if (ms >= 1000 && ms % 1000 == 0) "Wait: ${ms / 1000}s (${ms}ms)"
+                else "Wait: ${ms}ms",
+              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            )
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              listOf(500 to "0.5s", 1000 to "1s", 2000 to "2s", 5000 to "5s", 10000 to "10s")
+                .forEach { (presetMs, label) ->
+                  FilterChip(
+                    selected = ms == presetMs,
+                    onClick = {
+                      waitDelayMsStr = presetMs.toString()
+                      haptics.tick()
+                    },
+                    label = { Text(label) },
+                  )
+                }
+            }
+            Slider(
+              value = ms.coerceIn(100, 10_000).toFloat(),
+              onValueChange = {
+                val snapped = ((it / 100f).roundToInt() * 100).coerceIn(100, 10_000)
+                waitDelayMsStr = snapped.toString()
+                haptics.tick()
+              },
+              valueRange = 100f..10_000f,
+            )
+            OutlinedTextField(
+              value = waitDelayMsStr,
+              onValueChange = { waitDelayMsStr = it.filter { ch -> ch.isDigit() }.take(5) },
+              label = { Text("Exact delay (ms)") },
+              placeholder = { Text("1000") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("wait_delay_ms_input"),
+            )
+          }
+          ActionType.WAIT_FOR_ELEMENT,
+          ActionType.IF_EXISTS_CLICK -> {
+            OutlinedTextField(
+              value = textA,
+              onValueChange = { textA = it },
+              label = { Text("Element Text / Label") },
+              placeholder = { Text("Continue, Allow, OK...") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("element_wait_text_input"),
+            )
+            OutlinedTextField(
+              value = timeoutSecStr,
+              onValueChange = { timeoutSecStr = it.filter { ch -> ch.isDigit() }.take(3) },
+              label = { Text("Timeout (seconds)") },
+              placeholder = { Text("8") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("element_wait_timeout_input"),
+            )
+          }
+          ActionType.PAUSE_FOR_USER -> {
+            OutlinedTextField(
+              value = textA,
+              onValueChange = { textA = it },
+              label = { Text("Prompt Message") },
+              placeholder = { Text("Complete captcha/OTP, then tap Continue") },
+              modifier = Modifier.fillMaxWidth().testTag("pause_user_message_input"),
+            )
+            OutlinedTextField(
+              value = timeoutSecStr,
+              onValueChange = { timeoutSecStr = it.filter { ch -> ch.isDigit() }.take(4) },
+              label = { Text("Auto-timeout seconds (0 = wait forever)") },
+              placeholder = { Text("0") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("pause_user_timeout_input"),
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              FilterChip(
+                selected = pauseOnTimeoutMode == "STOP",
+                onClick = { pauseOnTimeoutMode = "STOP" },
+                label = { Text("Stop on timeout") },
+              )
+              FilterChip(
+                selected = pauseOnTimeoutMode == "SKIP",
+                onClick = { pauseOnTimeoutMode = "SKIP" },
+                label = { Text("Skip on timeout") },
+              )
+            }
+          }
+          ActionType.WAIT_FOR_NETWORK -> {
+            OutlinedTextField(
+              value = timeoutSecStr,
+              onValueChange = { timeoutSecStr = it.filter { ch -> ch.isDigit() }.take(3) },
+              label = { Text("Timeout (seconds)") },
+              placeholder = { Text("15") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("wait_network_timeout_input"),
+            )
+          }
+          ActionType.WAIT_FOR_OTP -> {
+            OutlinedTextField(
+              value = textA,
+              onValueChange = { textA = it },
+              label = { Text("App/Sender Filter (optional)") },
+              placeholder = { Text("Messages, bank, whatsapp...") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("wait_otp_filter_input"),
+            )
+            OutlinedTextField(
+              value = otpRegexStr,
+              onValueChange = { otpRegexStr = it },
+              label = { Text("OTP Regex") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("wait_otp_regex_input"),
+            )
+            OutlinedTextField(
+              value = timeoutSecStr,
+              onValueChange = { timeoutSecStr = it.filter { ch -> ch.isDigit() }.take(3) },
+              label = { Text("Timeout (seconds)") },
+              placeholder = { Text("45") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("wait_otp_timeout_input"),
+            )
+          }
+          ActionType.AIRPLANE_MODE -> {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              FilterChip(
+                selected = airplaneOn,
+                onClick = { airplaneOn = true },
+                label = { Text("Turn On") },
+                modifier = Modifier.testTag("airplane_mode_on_chip"),
+              )
+              FilterChip(
+                selected = !airplaneOn,
+                onClick = { airplaneOn = false },
+                label = { Text("Turn Off") },
+                modifier = Modifier.testTag("airplane_mode_off_chip"),
+              )
+            }
           }
           ActionType.HAPTIC_VIBRATE -> {
             val ms = (sliderVal * 5f).roundToInt().coerceAtLeast(30)
@@ -2967,14 +3816,91 @@ private fun ActionConfigDialog(
               modifier = Modifier.fillMaxWidth(),
             )
           }
-          ActionType.LAUNCH_APP -> {
+          ActionType.LAUNCH_APP,
+          ActionType.CLEAR_APP_DATA,
+          ActionType.FORCE_STOP_APP -> {
+            val installedApps =
+              remember(context) {
+                val pm = context.packageManager
+                val intent =
+                  Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
+                pm.queryIntentActivities(intent, 0)
+                  .mapNotNull { info ->
+                    val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+                    val label = info.loadLabel(pm)?.toString().orEmpty().ifBlank { pkg }
+                    pkg to label
+                  }
+                  .distinctBy { it.first }
+                  .sortedBy { it.second.lowercase() }
+              }
+            val filteredApps =
+              remember(installedApps, appSearchQuery) {
+                val q = appSearchQuery.trim()
+                if (q.isEmpty()) installedApps
+                else
+                  installedApps.filter { (pkg, label) ->
+                    label.contains(q, ignoreCase = true) || pkg.contains(q, ignoreCase = true)
+                  }
+              }
+            OutlinedTextField(
+              value = appSearchQuery,
+              onValueChange = { appSearchQuery = it },
+              label = { Text("Search installed apps") },
+              leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("open_app_search_input"),
+            )
+            if (filteredApps.isNotEmpty()) {
+              Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 180.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                filteredApps.take(40).forEach { (pkg, label) ->
+                  val isSelected = textA == pkg
+                  Surface(
+                    onClick = {
+                      textA = pkg
+                      appLabel = label
+                      haptics.tick()
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    color =
+                      if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                      else MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                  ) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                      Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color =
+                          if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                          else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                      Text(
+                        text = pkg,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                  }
+                }
+              }
+            }
             OutlinedTextField(
               value = textA,
-              onValueChange = { textA = it },
+              onValueChange = {
+                textA = it
+                appLabel = ""
+              },
               label = { Text("Package Name") },
               placeholder = { Text("com.android.settings") },
               singleLine = true,
-              modifier = Modifier.fillMaxWidth(),
+              modifier = Modifier.fillMaxWidth().testTag("open_app_package_input"),
             )
           }
           ActionType.HTTP_WEBHOOK -> {
@@ -3013,6 +3939,143 @@ private fun ActionConfigDialog(
             )
           }
           ActionType.GLOBAL_BACK, ActionType.GLOBAL_HOME, ActionType.OPEN_QUICK_SETTINGS -> Unit
+          else -> {
+            if (type in EXTENDED_ACTION_TYPES) {
+              ExtendedActionConfigFields(
+                type = type,
+                state = extState,
+                existingMacros = existingMacros,
+                defaultProfiles = defaultProfiles,
+                dataTables = dataTables,
+                onPickOnScreen = {
+                  launchScreenPicker(PulseAccessibilityService.ScreenCaptureMode.TEXT_CONTENT)
+                },
+              )
+            }
+          }
+        }
+        val supportsVariables =
+          type in setOf(
+            ActionType.INPUT_TEXT,
+            ActionType.PASTE_TEXT,
+            ActionType.SHOW_NOTIFICATION,
+            ActionType.HTTP_WEBHOOK,
+            ActionType.SET_VARIABLE,
+            ActionType.SET_CLIPBOARD,
+            ActionType.OPEN_URL_INTENT,
+            ActionType.HTTP_REQUEST,
+            ActionType.FILE_OPERATION,
+            ActionType.SHARE_OR_SEND,
+            ActionType.IF_CONDITION,
+            ActionType.SCROLL_UNTIL_FOUND,
+            ActionType.WAIT_ELEMENT_GONE,
+            ActionType.READ_AND_FILL_MY_DATA,
+          )
+        if (supportsVariables && availableVariables.isNotEmpty()) {
+          Text(
+            text = "Insert Variable",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+          )
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            availableVariables.take(12).forEach { vName ->
+              val token = "{{$vName}}"
+              FilterChip(
+                selected = false,
+                onClick = {
+                  haptics.tick()
+                  when (type) {
+                    ActionType.INPUT_TEXT, ActionType.HTTP_WEBHOOK, ActionType.SHOW_NOTIFICATION ->
+                      textA += token
+                    ActionType.PASTE_TEXT -> {
+                      pasteUseCustomText = true
+                      pasteCustomText += token
+                    }
+                    ActionType.SET_CLIPBOARD -> extState.clipText += token
+                    ActionType.OPEN_URL_INTENT -> extState.uri += token
+                    ActionType.HTTP_REQUEST -> extState.httpBody += token
+                    ActionType.FILE_OPERATION -> extState.fileContent += token
+                    ActionType.SHARE_OR_SEND -> extState.shareBody += token
+                    ActionType.SET_VARIABLE, ActionType.IF_CONDITION -> extState.opA += token
+                    ActionType.SCROLL_UNTIL_FOUND, ActionType.WAIT_ELEMENT_GONE -> extState.targetText += token
+                    ActionType.READ_AND_FILL_MY_DATA -> extState.myDataPlaceholder += token
+                    else -> Unit
+                  }
+                },
+                label = { Text(token, style = CodeTextStyle) },
+                modifier = Modifier.testTag("insert_var_chip_$vName"),
+              )
+            }
+          }
+        }
+        HorizontalDivider(modifier = Modifier.padding(top = 6.dp))
+        Row(
+          modifier =
+            Modifier.fillMaxWidth()
+              .heightIn(min = 48.dp)
+              .clickable {
+                haptics.click()
+                showOnFailOptions = !showOnFailOptions
+              }
+              .padding(vertical = 4.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = "On Fail & Timeout",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+          )
+          Text(
+            text = if (showOnFailOptions) "Hide" else onFailPolicy,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        AnimatedVisibility(visible = showOnFailOptions) {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              listOf("SKIP" to "Skip", "STOP" to "Stop", "RETRY" to "Retry", "JUMP" to "Jump").forEach { (key, label) ->
+                FilterChip(
+                  selected = onFailPolicy == key,
+                  onClick = { onFailPolicy = key },
+                  label = { Text(label) },
+                )
+              }
+            }
+            if (onFailPolicy == "RETRY") {
+              OutlinedTextField(
+                value = onFailRetryCountStr,
+                onValueChange = { onFailRetryCountStr = it.filter(Char::isDigit) },
+                label = { Text("Retry attempts (1-5)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("action_onfail_retry"),
+              )
+            }
+            if (onFailPolicy == "JUMP") {
+              OutlinedTextField(
+                value = onFailJumpStepStr,
+                onValueChange = { onFailJumpStepStr = it.filter(Char::isDigit) },
+                label = { Text("Jump to step # (starts at 1)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("action_onfail_jump"),
+              )
+            }
+            OutlinedTextField(
+              value = stepTimeoutSecStr,
+              onValueChange = { stepTimeoutSecStr = it.filter(Char::isDigit) },
+              label = { Text("Step timeout seconds (optional)") },
+              placeholder = { Text("Default") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("action_step_timeout"),
+            )
+          }
         }
       }
     },
@@ -3020,7 +4083,7 @@ private fun ActionConfigDialog(
       Button(
         enabled = isInputValid,
         onClick = {
-          val id = UUID.randomUUID().toString()
+          val id = editingAction?.id ?: UUID.randomUUID().toString()
           val action =
             when (type) {
               ActionType.SET_BRIGHTNESS -> {
@@ -3293,9 +4356,126 @@ private fun ActionConfigDialog(
                 )
               ActionType.INPUT_TEXT ->
                 MacroAction(id, type, "Auto-Type Text", textA.take(28), mapOf("text" to textA))
+              ActionType.SCROLL -> {
+                val dirLabel =
+                  when (scrollDirection) {
+                    "UP" -> "Up"
+                    "LEFT" -> "Left"
+                    "RIGHT" -> "Right"
+                    else -> "Down"
+                  }
+                val dist = scrollDistancePct.roundToInt().coerceIn(20, 90)
+                val dur = (scrollDurationMs.toLongOrNull() ?: 350L).coerceIn(100L, 3000L)
+                MacroAction(
+                  id,
+                  type,
+                  "Scroll $dirLabel",
+                  "Distance ${dist}% • ${dur}ms",
+                  mapOf(
+                    "direction" to scrollDirection,
+                    "distancePercent" to "$dist",
+                    "durationMs" to "$dur",
+                  ),
+                )
+              }
               ActionType.WAIT_DELAY -> {
-                val ms = (sliderVal * 30f).roundToInt().coerceAtLeast(100)
-                MacroAction(id, type, "Wait ${ms}ms", "Delay: ${ms}ms", mapOf("delayMs" to "$ms"))
+                val ms = (waitDelayMsStr.toIntOrNull() ?: 1000).coerceIn(50, 30_000)
+                val pretty =
+                  if (ms >= 1000 && ms % 1000 == 0) "${ms / 1000}s" else "${ms}ms"
+                MacroAction(id, type, "Wait $pretty", "Delay: ${ms}ms", mapOf("delayMs" to "$ms"))
+              }
+              ActionType.WAIT_FOR_ELEMENT -> {
+                val target = textA.trim()
+                val timeoutMs = ((timeoutSecStr.toLongOrNull() ?: 8L).coerceIn(1L, 120L)) * 1000L
+                MacroAction(
+                  id,
+                  type,
+                  "Wait for '$target'",
+                  "Timeout ${timeoutMs / 1000}s",
+                  mapOf(
+                    "targetText" to target,
+                    "waitText" to target,
+                    "timeoutMs" to timeoutMs.toString(),
+                    "recordedStepKind" to "WAIT_FOR_ELEMENT",
+                  ),
+                )
+              }
+              ActionType.IF_EXISTS_CLICK -> {
+                val target = textA.trim()
+                val timeoutMs = ((timeoutSecStr.toLongOrNull() ?: 8L).coerceIn(1L, 60L)) * 1000L
+                MacroAction(
+                  id,
+                  type,
+                  "If exists, click '$target'",
+                  "Optional • timeout ${timeoutMs / 1000}s",
+                  mapOf(
+                    "targetText" to target,
+                    "waitText" to target,
+                    "timeoutMs" to timeoutMs.toString(),
+                    "recordedStepKind" to "IF_EXISTS_CLICK",
+                  ),
+                )
+              }
+              ActionType.PAUSE_FOR_USER -> {
+                val msg = textA.trim().ifBlank { "Complete captcha/OTP, then tap Continue" }
+                val timeoutMs = ((timeoutSecStr.toLongOrNull() ?: 0L).coerceIn(0L, 600L)) * 1000L
+                MacroAction(
+                  id,
+                  type,
+                  "Pause for User",
+                  msg,
+                  mapOf(
+                    "pauseMessage" to msg,
+                    "message" to msg,
+                    "pauseTimeoutMs" to timeoutMs.toString(),
+                    "pauseOnTimeout" to pauseOnTimeoutMode,
+                    "recordedStepKind" to "PAUSE_FOR_USER",
+                  ),
+                )
+              }
+              ActionType.WAIT_FOR_NETWORK -> {
+                val timeoutMs = ((timeoutSecStr.toLongOrNull() ?: 15L).coerceIn(1L, 120L)) * 1000L
+                MacroAction(
+                  id,
+                  type,
+                  "Wait for Network",
+                  "Timeout ${timeoutMs / 1000}s",
+                  mapOf(
+                    "timeoutMs" to timeoutMs.toString(),
+                    "recordedStepKind" to "WAIT_FOR_NETWORK",
+                  ),
+                )
+              }
+              ActionType.WAIT_FOR_OTP -> {
+                val filter = textA.trim()
+                val regex = otpRegexStr.trim().ifBlank { com.example.engine.OtpExtractor.DEFAULT_OTP_REGEX }
+                val timeoutMs = ((timeoutSecStr.toLongOrNull() ?: 45L).coerceIn(5L, 300L)) * 1000L
+                MacroAction(
+                  id,
+                  type,
+                  if (filter.isBlank()) "Wait for OTP" else "Wait for OTP ($filter)",
+                  "Timeout ${timeoutMs / 1000}s • secret",
+                  mapOf(
+                    "otpPackageFilter" to filter,
+                    "otpRegex" to regex,
+                    "timeoutMs" to timeoutMs.toString(),
+                    "isSecret" to "true",
+                    "recordedStepKind" to "WAIT_FOR_OTP",
+                  ),
+                )
+              }
+              ActionType.AIRPLANE_MODE -> {
+                val stateLabel = if (airplaneOn) "On" else "Off"
+                MacroAction(
+                  id,
+                  type,
+                  "Airplane Mode $stateLabel",
+                  "Toggle via Shizuku or Quick Settings",
+                  mapOf(
+                    "airplaneModeEnabled" to airplaneOn.toString(),
+                    "recordedStepKind" to "AIRPLANE_MODE",
+                  ),
+                )
               }
               ActionType.HAPTIC_VIBRATE -> {
                 val ms = (sliderVal * 5f).roundToInt().coerceAtLeast(30)
@@ -3312,14 +4492,33 @@ private fun ActionConfigDialog(
                     "body" to textB.ifBlank { "Automation completed" },
                   ),
                 )
-              ActionType.LAUNCH_APP ->
+              ActionType.LAUNCH_APP -> {
+                val pkg = textA.trim()
+                val display = appLabel.ifBlank { pkg.ifBlank { "App" } }
                 MacroAction(
                   id,
                   type,
-                  "Launch ${textA.ifBlank { "App" }}",
-                  textA,
-                  mapOf("packageName" to textA.trim()),
+                  "Open $display",
+                  pkg,
+                  mapOf("packageName" to pkg, "appName" to display),
                 )
+              }
+              ActionType.CLEAR_APP_DATA -> {
+                val pkg = textA.trim()
+                val display = appLabel.ifBlank { pkg.ifBlank { "App" } }
+                MacroAction(
+                  id,
+                  type,
+                  "Clear Data: $display",
+                  pkg,
+                  mapOf(
+                    "packageName" to pkg,
+                    "clearAppDataPackage" to pkg,
+                    "appName" to display,
+                    "recordedStepKind" to "CLEAR_APP_DATA",
+                  ),
+                )
+              }
               ActionType.HTTP_WEBHOOK ->
                 MacroAction(
                   id,
@@ -3339,15 +4538,61 @@ private fun ActionConfigDialog(
                   mapOf("scriptName" to sName, "code" to code),
                 )
               }
+              ActionType.FORCE_STOP_APP -> {
+                val pkg = textA.trim()
+                val display = appLabel.ifBlank { pkg.ifBlank { "App" } }
+                MacroAction(
+                  id,
+                  type,
+                  "Force Stop: $display",
+                  pkg,
+                  mapOf("packageName" to pkg, "appName" to display),
+                )
+              }
               ActionType.GLOBAL_BACK -> MacroAction(id, type, "Press Back", "System Back")
               ActionType.GLOBAL_HOME -> MacroAction(id, type, "Press Home", "System Home")
               ActionType.OPEN_QUICK_SETTINGS ->
                 MacroAction(id, type, "Quick Settings", "Expand shade")
+              else ->
+                if (type in EXTENDED_ACTION_TYPES) {
+                  buildExtendedMacroAction(id, type, extState)
+                } else {
+                  MacroAction(id, type, type.title, type.subtitle)
+                }
             }
-          onConfirm(action)
+          val mergedParams = action.params.toMutableMap()
+          if (onFailPolicy != "SKIP") {
+            mergedParams["onFail"] = onFailPolicy
+          } else {
+            mergedParams.remove("onFail")
+          }
+          if (onFailPolicy == "RETRY") {
+            mergedParams["onFailRetryCount"] =
+              (onFailRetryCountStr.toIntOrNull() ?: 2).coerceIn(1, 5).toString()
+          } else {
+            mergedParams.remove("onFailRetryCount")
+          }
+          if (onFailPolicy == "JUMP") {
+            mergedParams["onFailJumpStep"] =
+              (onFailJumpStepStr.toIntOrNull() ?: 1).coerceAtLeast(1).toString()
+          } else {
+            mergedParams.remove("onFailJumpStep")
+          }
+          val timeoutSec = stepTimeoutSecStr.toLongOrNull()
+          if (timeoutSec != null && timeoutSec > 0L) {
+            mergedParams["stepTimeoutMs"] = (timeoutSec.coerceIn(1L, 180L) * 1000L).toString()
+          } else {
+            mergedParams.remove("stepTimeoutMs")
+          }
+          onConfirm(
+            action.copy(
+              isEnabled = editingAction?.isEnabled ?: action.isEnabled,
+              params = mergedParams,
+            )
+          )
         }
       ) {
-        Text("Add Action")
+        Text(if (editingAction != null) "Save Changes" else "Add Action")
       }
     },
     dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
@@ -3357,23 +4602,33 @@ private fun ActionConfigDialog(
 @Composable
 private fun ConstraintConfigDialog(
   type: ConstraintType,
+  editingConstraint: MacroConstraint? = null,
   onDismiss: () -> Unit,
   onConfirm: (MacroConstraint) -> Unit,
 ) {
   val haptics = LocalHapticEngine.current
-  var minBattery by remember { mutableFloatStateOf(20f) }
-  var startHour by remember { mutableFloatStateOf(22f) }
-  var endHour by remember { mutableFloatStateOf(7f) }
+  val initParams = editingConstraint?.params.orEmpty()
+  var minBattery by remember(type, editingConstraint?.id) {
+    mutableFloatStateOf((initParams["minPercent"]?.toFloatOrNull() ?: 20f).coerceIn(5f, 90f))
+  }
+  var startHour by remember(type, editingConstraint?.id) {
+    mutableFloatStateOf((initParams["startHour"]?.toFloatOrNull() ?: 22f).coerceIn(0f, 23f))
+  }
+  var endHour by remember(type, editingConstraint?.id) {
+    mutableFloatStateOf((initParams["endHour"]?.toFloatOrNull() ?: 7f).coerceIn(0f, 23f))
+  }
 
-  AlertDialog(
+  PulseDialog(
     onDismissRequest = onDismiss,
-    title = { Text(type.title) },
+    overline = "Constraint",
+    subtitle = type.subtitle,
+    icon = Icons.Filled.Shield,
+    title = { Text(if (editingConstraint != null) "Edit ${type.title}" else type.title) },
     text = {
       Column(
         modifier = Modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Text(type.subtitle, style = MaterialTheme.typography.bodyMedium)
         when (type) {
           ConstraintType.BATTERY_ABOVE -> {
             Text("Minimum battery: ${minBattery.roundToInt()}%")
@@ -3439,10 +4694,15 @@ private fun ConstraintConfigDialog(
               }
               else -> MacroConstraint(id, type, type.title, type.subtitle)
             }
-          onConfirm(con)
+          onConfirm(
+            con.copy(
+              id = editingConstraint?.id ?: con.id,
+              isEnabled = editingConstraint?.isEnabled ?: con.isEnabled,
+            )
+          )
         }
       ) {
-        Text("Add Constraint")
+        Text(if (editingConstraint != null) "Save Changes" else "Add Constraint")
       }
     },
     dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

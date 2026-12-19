@@ -731,10 +731,18 @@ class ActionRecorderEngine {
         )
   }
 
-  fun toMacroActions(steps: List<RecordedStep> = _recordedSteps.value): List<MacroAction> {
+  fun toMacroActions(
+    steps: List<RecordedStep> = _recordedSteps.value,
+    includeInterStepDelays: Boolean = true,
+  ): List<MacroAction> {
     val result = mutableListOf<MacroAction>()
     steps.filter { it.enabled }.forEachIndexed { idx, step ->
-      if (idx > 0 && step.delayBeforeMs >= 150L && step.kind != RecordedStepKind.FIXED_DELAY) {
+      if (
+        includeInterStepDelays &&
+          idx > 0 &&
+          step.delayBeforeMs >= 150L &&
+          step.kind != RecordedStepKind.FIXED_DELAY
+      ) {
         result +=
           MacroAction(
             id = UUID.randomUUID().toString(),
@@ -752,35 +760,55 @@ class ActionRecorderEngine {
           RecordedStepKind.CLICK_TEXT -> ActionType.CLICK_NODE_BY_TEXT
           RecordedStepKind.INPUT_TEXT -> ActionType.INPUT_TEXT
           RecordedStepKind.APP_SWITCH -> ActionType.LAUNCH_APP
-          RecordedStepKind.WAIT_FOR_ELEMENT -> ActionType.WAIT_DELAY
+          RecordedStepKind.WAIT_FOR_ELEMENT -> ActionType.WAIT_FOR_ELEMENT
           RecordedStepKind.FIXED_DELAY -> ActionType.WAIT_DELAY
-          RecordedStepKind.PAUSE_FOR_USER -> ActionType.SHOW_NOTIFICATION
+          RecordedStepKind.PAUSE_FOR_USER -> ActionType.PAUSE_FOR_USER
           RecordedStepKind.SYSTEM_ACTION ->
             ActionType.entries.firstOrNull {
               it.name.equals(step.systemActionType, ignoreCase = true)
             } ?: ActionType.HAPTIC_VIBRATE
-          RecordedStepKind.CLEAR_APP_DATA -> ActionType.SHOW_NOTIFICATION
-          RecordedStepKind.IF_EXISTS_CLICK -> ActionType.CLICK_NODE_BY_TEXT
-          RecordedStepKind.AIRPLANE_MODE -> ActionType.OPEN_QUICK_SETTINGS
-          RecordedStepKind.WAIT_FOR_NETWORK -> ActionType.WAIT_DELAY
-          RecordedStepKind.WAIT_FOR_OTP -> ActionType.INPUT_TEXT
+          RecordedStepKind.CLEAR_APP_DATA -> ActionType.CLEAR_APP_DATA
+          RecordedStepKind.IF_EXISTS_CLICK -> ActionType.IF_EXISTS_CLICK
+          RecordedStepKind.AIRPLANE_MODE -> ActionType.AIRPLANE_MODE
+          RecordedStepKind.WAIT_FOR_NETWORK -> ActionType.WAIT_FOR_NETWORK
+          RecordedStepKind.WAIT_FOR_OTP -> ActionType.WAIT_FOR_OTP
         }
       val enrichedParams = step.params.toMutableMap()
+      enrichedParams["recordedStepKind"] = step.kind.name
+      if (step.delayBeforeMs > 0L) enrichedParams["delayBeforeMs"] = step.delayBeforeMs.toString()
+      step.normX?.let { enrichedParams["normX"] = it.toString() }
+      step.normY?.let { enrichedParams["normY"] = it.toString() }
+      step.normEndX?.let { enrichedParams["normEndX"] = it.toString() }
+      step.normEndY?.let { enrichedParams["normEndY"] = it.toString() }
       when (step.kind) {
-        RecordedStepKind.FIXED_DELAY -> enrichedParams["delayMs"] = step.fixedDelayMs.toString()
+        RecordedStepKind.FIXED_DELAY -> {
+          enrichedParams["delayMs"] = step.fixedDelayMs.toString()
+          enrichedParams["fixedDelayMs"] = step.fixedDelayMs.toString()
+        }
         RecordedStepKind.WAIT_FOR_ELEMENT, RecordedStepKind.IF_EXISTS_CLICK -> {
           enrichedParams["delayMs"] = step.timeoutMs.coerceAtMost(5_000L).toString()
-          if (step.waitText.isNotBlank()) enrichedParams["targetText"] = step.waitText
+          if (step.waitText.isNotBlank()) {
+            enrichedParams["targetText"] = step.waitText
+            enrichedParams["waitText"] = step.waitText
+          }
         }
         RecordedStepKind.PAUSE_FOR_USER -> {
           enrichedParams["title"] = "Action Paused"
           enrichedParams["message"] = step.pauseMessage
+          enrichedParams["pauseMessage"] = step.pauseMessage
           enrichedParams["pauseTimeoutMs"] = step.pauseTimeoutMs.toString()
           enrichedParams["pauseOnTimeout"] = step.pauseOnTimeout
         }
+        RecordedStepKind.SYSTEM_ACTION -> {
+          if (step.systemActionType.isNotBlank()) {
+            enrichedParams["systemActionType"] = step.systemActionType
+          }
+        }
         RecordedStepKind.CLEAR_APP_DATA -> {
           enrichedParams["title"] = "Clear App Data"
-          enrichedParams["message"] = step.clearAppDataPackage.ifBlank { step.packageName }
+          val pkg = step.clearAppDataPackage.ifBlank { step.packageName }
+          enrichedParams["message"] = pkg
+          enrichedParams["clearAppDataPackage"] = pkg
         }
         RecordedStepKind.AIRPLANE_MODE -> {
           enrichedParams["airplaneModeEnabled"] = step.airplaneModeEnabled.toString()
@@ -813,6 +841,9 @@ class ActionRecorderEngine {
       }
       if (step.packageName.isNotBlank()) enrichedParams["packageName"] = step.packageName
       enrichedParams["timeoutMs"] = step.timeoutMs.toString()
+      enrichedParams["onFail"] = step.onFail
+      enrichedParams["onFailRetryCount"] = step.onFailRetryCount.toString()
+      enrichedParams["onFailJumpStepIndex"] = step.onFailJumpStepIndex.toString()
       enrichedParams["verified"] = step.verified.toString()
       if (step.isSecret || step.resolvedFieldType.isSecret || step.kind == RecordedStepKind.WAIT_FOR_OTP) {
         enrichedParams.remove("text")
@@ -831,6 +862,77 @@ class ActionRecorderEngine {
     }
     return result
   }
+
+  fun fromMacroActions(actions: List<MacroAction>): List<RecordedStep> =
+    actions.map { action ->
+      val p = action.params
+      val kind =
+        p["recordedStepKind"]?.let { raw ->
+          runCatching { RecordedStepKind.valueOf(raw) }.getOrNull()
+        }
+          ?: when (action.type) {
+            ActionType.SCREEN_TAP -> RecordedStepKind.TAP
+            ActionType.LONG_PRESS -> RecordedStepKind.LONG_PRESS
+            ActionType.SCREEN_SWIPE -> RecordedStepKind.SWIPE
+            ActionType.CLICK_NODE_BY_TEXT -> RecordedStepKind.CLICK_TEXT
+            ActionType.IF_EXISTS_CLICK -> RecordedStepKind.IF_EXISTS_CLICK
+            ActionType.INPUT_TEXT -> RecordedStepKind.INPUT_TEXT
+            ActionType.LAUNCH_APP -> RecordedStepKind.APP_SWITCH
+            ActionType.CLEAR_APP_DATA -> RecordedStepKind.CLEAR_APP_DATA
+            ActionType.AIRPLANE_MODE -> RecordedStepKind.AIRPLANE_MODE
+            ActionType.WAIT_DELAY -> RecordedStepKind.FIXED_DELAY
+            ActionType.WAIT_FOR_ELEMENT -> RecordedStepKind.WAIT_FOR_ELEMENT
+            ActionType.PAUSE_FOR_USER -> RecordedStepKind.PAUSE_FOR_USER
+            ActionType.WAIT_FOR_NETWORK -> RecordedStepKind.WAIT_FOR_NETWORK
+            ActionType.WAIT_FOR_OTP -> RecordedStepKind.WAIT_FOR_OTP
+            else -> RecordedStepKind.SYSTEM_ACTION
+          }
+      val fieldTypeKey = p["fieldType"] ?: FieldType.UNKNOWN.key
+      val isSecret =
+        (p["isSecret"]?.toBooleanStrictOrNull() == true) ||
+          FieldType.fromKey(fieldTypeKey).isSecret ||
+          kind == RecordedStepKind.WAIT_FOR_OTP
+      RecordedStep(
+        id = action.id.ifBlank { UUID.randomUUID().toString() },
+        kind = kind,
+        label = action.label,
+        summary = action.summary,
+        delayBeforeMs = p["delayBeforeMs"]?.toLongOrNull() ?: 0L,
+        normX = p["normX"]?.toFloatOrNull(),
+        normY = p["normY"]?.toFloatOrNull(),
+        normEndX = p["normEndX"]?.toFloatOrNull(),
+        normEndY = p["normEndY"]?.toFloatOrNull(),
+        params = if (isSecret) p - "text" - "fixedValue" else p,
+        fieldType = fieldTypeKey,
+        viewId = p["viewId"].orEmpty(),
+        hint = p["hint"].orEmpty(),
+        contentDescription = p["contentDescription"].orEmpty(),
+        className = p["className"].orEmpty(),
+        editableIndex = p["editableIndex"]?.toIntOrNull() ?: -1,
+        boundsHint = p["boundsHint"].orEmpty(),
+        packageName = p["packageName"].orEmpty(),
+        verified = p["verified"]?.toBooleanStrictOrNull() ?: true,
+        isSecret = isSecret,
+        customFieldName = p["customFieldName"].orEmpty(),
+        fixedValue = if (isSecret) "" else p["fixedValue"].orEmpty(),
+        columnMapping = p["columnMapping"].orEmpty(),
+        timeoutMs = p["timeoutMs"]?.toLongOrNull() ?: RecordedStep.DEFAULT_STEP_TIMEOUT_MS,
+        onFail = p["onFail"] ?: StepOnFail.STOP.name,
+        onFailRetryCount = p["onFailRetryCount"]?.toIntOrNull() ?: 2,
+        onFailJumpStepIndex = p["onFailJumpStepIndex"]?.toIntOrNull() ?: -1,
+        enabled = action.isEnabled,
+        waitText = p["waitText"] ?: p["targetText"].orEmpty(),
+        fixedDelayMs = p["fixedDelayMs"]?.toLongOrNull() ?: p["delayMs"]?.toLongOrNull() ?: 1_000L,
+        pauseMessage = p["pauseMessage"] ?: p["message"] ?: "Complete captcha/OTP, then tap Continue",
+        pauseTimeoutMs = p["pauseTimeoutMs"]?.toLongOrNull() ?: 0L,
+        pauseOnTimeout = p["pauseOnTimeout"] ?: "STOP",
+        systemActionType = p["systemActionType"] ?: if (kind == RecordedStepKind.SYSTEM_ACTION) action.type.name else "",
+        clearAppDataPackage = p["clearAppDataPackage"] ?: p["packageName"].orEmpty(),
+        airplaneModeEnabled = p["airplaneModeEnabled"]?.toBooleanStrictOrNull() ?: true,
+        otpPackageFilter = p["otpPackageFilter"].orEmpty(),
+        otpRegex = p["otpRegex"] ?: OtpExtractor.DEFAULT_OTP_REGEX,
+      )
+    }
 
   fun buildMacroFromRecording(name: String): Macro {
     val steps = _recordedSteps.value
@@ -1716,6 +1818,9 @@ class ActionRecorderEngine {
       }
     }
   }
+
+  suspend fun awaitUserResumeExternal(step: RecordedStep, context: Context?): StepReplayResult =
+    waitForUserResume(step, context)
 
   private suspend fun waitForUserResume(
     step: RecordedStep,

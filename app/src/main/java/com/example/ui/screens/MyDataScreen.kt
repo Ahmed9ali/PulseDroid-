@@ -72,6 +72,7 @@ import com.example.data.preferences.DataTableItem
 import com.example.data.preferences.DefaultDataProfile
 import com.example.data.preferences.GroupDataWorkspace
 import com.example.ui.components.PhysicsPressableCard
+import com.example.ui.components.PulseDialog
 import com.example.ui.components.PulseTopAppBar
 import com.example.ui.haptics.LocalHapticEngine
 
@@ -401,8 +402,10 @@ fun MyDataScreen(
   }
 
   renameTarget?.let { target ->
-    AlertDialog(
+    PulseDialog(
       onDismissRequest = { renameTarget = null },
+      icon = Icons.Filled.Edit,
+      overline = "Rename",
       title = {
         Text(
           when (target) {
@@ -446,8 +449,11 @@ fun MyDataScreen(
   }
 
   if (showNewTableDialog) {
-    AlertDialog(
+    PulseDialog(
       onDismissRequest = { showNewTableDialog = false },
+      icon = Icons.Filled.TableChart,
+      overline = "Data Table",
+      subtitle = "Define columns or paste CSV / TSV rows",
       title = { Text("Create Data Table") },
       text = {
         Column(

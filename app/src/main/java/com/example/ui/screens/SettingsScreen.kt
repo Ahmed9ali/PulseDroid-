@@ -36,15 +36,20 @@ import androidx.compose.material.icons.filled.SettingsSuggest
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.res.stringResource
 import com.example.R
+import com.example.domain.model.Macro
 import com.example.engine.ClearDataBackend
+import com.example.engine.MacroBackupCodec
 import com.example.engine.PulseOtpNotificationListenerService
 import com.example.engine.ScheduleAlarmScheduler
 import com.example.engine.ShizukuStatus
@@ -108,12 +113,56 @@ fun SettingsScreen(
   otpListenerEnabled: Boolean = false,
   onRequestShizukuPermission: () -> Unit = {},
   onOpenSchedules: () -> Unit = {},
+  allMacros: List<Macro> = emptyList(),
+  onImportMacros: (List<Macro>) -> Unit = {},
+  onNotifyMessage: (String) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
   val haptics = LocalHapticEngine.current
   val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
   var showAppearanceSheet by rememberSaveable { mutableStateOf(false) }
+
+  val exportAllLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+      if (uri != null) {
+        val jsonText = MacroBackupCodec.exportMacrosJson(allMacros)
+        val written =
+          runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+              out.write(jsonText.toByteArray(Charsets.UTF_8))
+            } ?: error("Unable to open destination file")
+          }
+        onNotifyMessage(
+          if (written.isSuccess) "Exported ${allMacros.size} macro(s) (secrets redacted)"
+          else "Export failed: ${written.exceptionOrNull()?.message ?: "unknown error"}"
+        )
+      }
+    }
+
+  val importAllLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      if (uri != null) {
+        runCatching {
+          val raw =
+            context.contentResolver.openInputStream(uri)?.use { input ->
+              input.bufferedReader(Charsets.UTF_8).readText()
+            } ?: error("Unable to read selected file")
+          MacroBackupCodec.importMacrosJson(raw).getOrThrow()
+        }
+          .onSuccess { imported ->
+            if (imported.isEmpty()) {
+              onNotifyMessage("No macros found in backup file")
+            } else {
+              haptics.confirm()
+              onImportMacros(imported)
+            }
+          }
+          .onFailure { err ->
+            onNotifyMessage("Import failed: ${err.message ?: "invalid JSON"}")
+          }
+      }
+    }
 
   val notifPermissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -584,6 +633,56 @@ fun SettingsScreen(
           },
         ) {
           Text("Schedules")
+        }
+
+        Surface(
+          shape = MaterialTheme.shapes.extraLarge,
+          color = MaterialTheme.colorScheme.surfaceContainer,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+          modifier = Modifier.fillMaxWidth().testTag("settings_backup_card"),
+        ) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Text(
+              text = "Macro Library Backup",
+              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            )
+            Text(
+              text = "Export all ${allMacros.size} macro(s) to JSON (secrets redacted) or import a backup file.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              FilledTonalButton(
+                onClick = {
+                  haptics.click()
+                  exportAllLauncher.launch("pulsedroid_macros_backup.json")
+                },
+                enabled = allMacros.isNotEmpty(),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("settings_export_all_button"),
+              ) {
+                Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(6.dp))
+                Text("Export All")
+              }
+              OutlinedButton(
+                onClick = {
+                  haptics.click()
+                  importAllLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("settings_import_all_button"),
+              ) {
+                Icon(Icons.Filled.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(6.dp))
+                Text("Import JSON")
+              }
+            }
+          }
         }
       }
 

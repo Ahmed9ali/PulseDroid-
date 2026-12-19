@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Gesture
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Keyboard
@@ -103,6 +104,7 @@ import com.example.engine.RecorderPulseScriptCodec
 import com.example.engine.RepeatRunConfig
 import com.example.engine.RowRunResult
 import com.example.engine.StepOnFail
+import com.example.ui.components.PulseDialog
 import com.example.ui.components.PulseTopAppBar
 import com.example.ui.components.RepeatRunnerDialog
 import com.example.ui.haptics.LocalHapticEngine
@@ -760,9 +762,12 @@ private fun InsertStepDialog(
   var otpPkgDraft by remember { mutableStateOf("") }
   var otpRegexDraft by remember { mutableStateOf(com.example.engine.OtpExtractor.DEFAULT_OTP_REGEX) }
 
-  AlertDialog(
+  PulseDialog(
     onDismissRequest = onDismiss,
+    overline = "Recorded Step",
+    icon = Icons.Filled.Add,
     title = { Text("Insert Step") },
+    maxHeightFraction = 0.85f,
     text = {
       Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -1129,9 +1134,12 @@ private fun StepConfigDialog(
   var enabled by remember(step.id) { mutableStateOf(step.enabled) }
   var showColumnMenu by remember { mutableStateOf(false) }
 
-  AlertDialog(
+  PulseDialog(
     onDismissRequest = onDismiss,
-    title = { Text("Step ${stepIndex + 1}: ${step.kind.title}") },
+    overline = "Step ${stepIndex + 1}",
+    icon = Icons.Filled.Edit,
+    title = { Text(step.kind.title) },
+    maxHeightFraction = 0.85f,
     text = {
       Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -72,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.preferences.DataTableItem
 import com.example.data.preferences.DefaultDataProfile
+import com.example.engine.OemPowerHelper
 import com.example.engine.RecordedStep
 import com.example.engine.RecorderPulseScriptCodec
 import com.example.engine.RepeatFailPolicy
@@ -81,6 +83,7 @@ import com.example.engine.ScheduleCalculator
 import com.example.engine.ScheduleFrequency
 import com.example.engine.SchedulePreflightChecker
 import com.example.engine.ScheduledRunItem
+import com.example.ui.components.PulseDialog
 import com.example.ui.components.PulseTopAppBar
 import com.example.ui.haptics.LocalHapticEngine
 import java.text.SimpleDateFormat
@@ -216,6 +219,98 @@ fun SchedulesScreen(
                 modifier = Modifier.heightIn(min = 48.dp).testTag("open_exact_alarm_settings_button"),
               ) {
                 Text("Open Exact Alarm Settings")
+              }
+            }
+          }
+        }
+      }
+
+      item(key = "oem_unattended_card") {
+        val mfgLabel = remember { OemPowerHelper.manufacturerLabel() }
+        val mfgHint = remember { OemPowerHelper.manufacturerGuidanceHint() }
+        val needsAttention =
+          !preflight.batteryOptimizationIgnored || preflight.deviceLockedWithPinOrKeyguard
+        Surface(
+          shape = MaterialTheme.shapes.large,
+          color =
+            if (needsAttention) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+            else MaterialTheme.colorScheme.surfaceContainerLow,
+          border =
+            BorderStroke(
+              1.dp,
+              if (needsAttention) MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)
+              else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+            ),
+          modifier = Modifier.fillMaxWidth().testTag("oem_unattended_card"),
+        ) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.PowerSettingsNew,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+              )
+              Text(
+                text = "Unattended Setup & Autostart ($mfgLabel)",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+            }
+            Text(
+              text = mfgHint,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (preflight.deviceLockedWithPinOrKeyguard) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Icon(
+                  Icons.Filled.WarningAmber,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.error,
+                  modifier = Modifier.size(16.dp),
+                )
+                Text(
+                  text = "Screen lock is active — temporary wake-lock can wake the display, but UI actions require unlocking.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.error,
+                )
+              }
+            }
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              FilledTonalButton(
+                onClick = {
+                  haptics.click()
+                  OemPowerHelper.openAutostartOrBatterySettings(context)
+                },
+                modifier =
+                  Modifier.weight(1f).heightIn(min = 48.dp).testTag("open_oem_autostart_button"),
+              ) {
+                Text("Autostart Settings", maxLines = 1, overflow = TextOverflow.Ellipsis)
+              }
+              if (!preflight.batteryOptimizationIgnored) {
+                OutlinedButton(
+                  onClick = {
+                    haptics.click()
+                    ScheduleAlarmScheduler.openBatteryOptimizationSettings(context)
+                  },
+                  modifier =
+                    Modifier.weight(1f).heightIn(min = 48.dp).testTag("open_battery_opt_button"),
+                ) {
+                  Text("Battery Exempt", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
               }
             }
           }
@@ -571,9 +666,12 @@ private fun ScheduleEditorDialog(
         ?: RecorderPulseScriptCodec.serializeToPulseScript(currentSteps)
     }
 
-  AlertDialog(
+  PulseDialog(
     onDismissRequest = onDismiss,
+    overline = "Schedule",
+    icon = Icons.Filled.Schedule,
     title = { Text(if (existing == null) "New Schedule" else "Edit Schedule") },
+    maxHeightFraction = 0.85f,
     text = {
       Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),

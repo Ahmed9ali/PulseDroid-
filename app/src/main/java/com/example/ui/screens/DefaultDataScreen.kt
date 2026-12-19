@@ -65,6 +65,7 @@ import com.example.data.preferences.DefaultDataField
 import com.example.data.preferences.DefaultDataProfile
 import com.example.engine.FieldTypeMapper
 import com.example.engine.SecretVault
+import com.example.ui.components.PulseDialog
 import com.example.ui.components.PulseTopAppBar
 import com.example.ui.haptics.LocalHapticEngine
 
@@ -334,8 +335,11 @@ fun DefaultDataScreen(
   }
 
   if (showFieldDialog) {
-    AlertDialog(
+    PulseDialog(
       onDismissRequest = { showFieldDialog = false },
+      icon = if (editingField == null) Icons.Filled.Add else Icons.Filled.Edit,
+      overline = "Default Data",
+      subtitle = "Used when filling matching fields",
       title = { Text(if (editingField == null) "Add Field" else "Edit Field") },
       text = {
         Column(

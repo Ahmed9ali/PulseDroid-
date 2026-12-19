@@ -41,6 +41,7 @@ data class ActionOutcome(
   val executed: Boolean,
   val partialWarning: Boolean = false,
   val message: String,
+  val varUpdates: Map<String, String> = emptyMap(),
 )
 
 data class SystemDiagnostics(
@@ -55,6 +56,8 @@ data class SystemDiagnostics(
 )
 
 class SystemActionExecutor(private val context: Context) {
+  val appContext: Context
+    get() = context.applicationContext
   private val httpClient =
     OkHttpClient.Builder()
       .connectTimeout(6, TimeUnit.SECONDS)
@@ -129,6 +132,10 @@ class SystemActionExecutor(private val context: Context) {
       isAccessibilityActive = PulseAccessibilityService.isEnabledInSettings(context),
     )
   }
+
+  fun getBatteryPercent(): Int = readDiagnostics().batteryPercent
+
+  fun isCharging(): Boolean = readDiagnostics().isCharging
 
   fun checkConstraints(constraints: List<MacroConstraint>): Pair<Boolean, String?> {
     if (constraints.isEmpty()) return true to null
@@ -910,7 +917,8 @@ class SystemActionExecutor(private val context: Context) {
         }
       }
       ActionType.INPUT_TEXT -> {
-        val text = action.params["text"].orEmpty()
+        val rawText = action.params["text"].orEmpty()
+        val text = SecretVault.decryptIfEncrypted(rawText)
         val service = PulseAccessibilityService.instance
         if (service == null) {
           ActionOutcome(
@@ -921,25 +929,193 @@ class SystemActionExecutor(private val context: Context) {
         } else if (text.isBlank()) {
           ActionOutcome(executed = false, message = "Auto-type text is empty")
         } else {
-          val isSecret = action.params["isSecret"]?.toBooleanStrictOrNull() ?: false
-          val ok = withContext(Dispatchers.Main) { service.inputTextIntoFocusedNode(text) }
-          ActionOutcome(
-            executed = ok,
-            partialWarning = !ok,
-            message =
-              if (ok) "Typed '${if (isSecret) "••••••••" else text.take(24)}'"
-              else "No focused editable field found",
-          )
+          val isSecret =
+            (action.params["isSecret"]?.toBooleanStrictOrNull() ?: false) ||
+              SecretVault.isEncrypted(rawText)
+          val hasSelector =
+            !action.params["viewId"].isNullOrBlank() ||
+              !action.params["hint"].isNullOrBlank() ||
+              !action.params["contentDescription"].isNullOrBlank() ||
+              (action.params["editableIndex"]?.toIntOrNull() ?: -1) >= 0
+          if (hasSelector) {
+            val step = ActionRecorderEngine().fromMacroActions(listOf(action)).first()
+            val replayStep =
+              step.copy(
+                kind = RecordedStepKind.INPUT_TEXT,
+                isSecret = isSecret,
+              )
+            val result =
+              service.replayStepWithWait(
+                step = replayStep,
+                resolvedText = text,
+                onHighlightBounds = { service.highlightTargetBounds(it) },
+                isPausedCheck = { false },
+              )
+            ActionOutcome(
+              executed = result.succeeded,
+              partialWarning = !result.succeeded,
+              message = result.message,
+            )
+          } else {
+            val ok = withContext(Dispatchers.Main) { service.inputTextIntoFocusedNode(text) }
+            ActionOutcome(
+              executed = ok,
+              partialWarning = !ok,
+              message =
+                if (ok) "Typed '${if (isSecret) "••••••••" else text.take(24)}'"
+                else "No focused editable field found",
+            )
+          }
         }
       }
       ActionType.GLOBAL_BACK -> performGlobal(AccessibilityService.GLOBAL_ACTION_BACK, "Back")
       ActionType.GLOBAL_HOME -> performGlobal(AccessibilityService.GLOBAL_ACTION_HOME, "Home")
       ActionType.OPEN_QUICK_SETTINGS ->
         performGlobal(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS, "Quick Settings")
+      ActionType.SCROLL -> {
+        val direction = action.params["direction"].orEmpty().ifBlank { "DOWN" }.uppercase()
+        val distancePct = (action.params["distancePercent"]?.toIntOrNull() ?: 55).coerceIn(15, 90)
+        val durationMs = (action.params["durationMs"]?.toLongOrNull() ?: 350L).coerceIn(100L, 3000L)
+        val service = PulseAccessibilityService.instance
+        if (service == null) {
+          ActionOutcome(
+            executed = false,
+            partialWarning = true,
+            message = "Scroll $direction requires Accessibility Service enabled",
+          )
+        } else {
+          val ok = service.performScroll(direction, distancePct, durationMs)
+          ActionOutcome(
+            executed = ok,
+            partialWarning = !ok,
+            message =
+              if (ok) "Scrolled $direction (${distancePct}% in ${durationMs}ms)"
+              else "Scroll $direction cancelled",
+          )
+        }
+      }
       ActionType.WAIT_DELAY -> {
         val ms = (action.params["delayMs"]?.toLongOrNull() ?: 400L).coerceIn(50L, 30_000L)
         delay(ms)
         ActionOutcome(executed = true, message = "Waited ${ms}ms")
+      }
+      ActionType.WAIT_FOR_ELEMENT -> {
+        val service = PulseAccessibilityService.instance
+        if (service == null) {
+          ActionOutcome(
+            executed = false,
+            partialWarning = true,
+            message = "Wait for Element requires Accessibility Service enabled",
+          )
+        } else {
+          val step = ActionRecorderEngine().fromMacroActions(listOf(action)).first()
+            .copy(kind = RecordedStepKind.WAIT_FOR_ELEMENT)
+          val result = service.replayStepWithWait(step, null, {}, { false })
+          ActionOutcome(executed = result.succeeded, partialWarning = !result.succeeded, message = result.message)
+        }
+      }
+      ActionType.IF_EXISTS_CLICK -> {
+        val service = PulseAccessibilityService.instance
+        if (service == null) {
+          ActionOutcome(
+            executed = false,
+            partialWarning = true,
+            message = "If Exists, Click requires Accessibility Service enabled",
+          )
+        } else {
+          val step = ActionRecorderEngine().fromMacroActions(listOf(action)).first()
+            .copy(kind = RecordedStepKind.IF_EXISTS_CLICK)
+          val result = service.replayStepWithWait(step, null, {}, { false })
+          // Optional click: treat absent element as non-fatal success.
+          ActionOutcome(
+            executed = true,
+            partialWarning = false,
+            message = if (result.succeeded) result.message else "Optional element not found — skipped",
+          )
+        }
+      }
+      ActionType.PAUSE_FOR_USER -> {
+        val msg =
+          action.params["pauseMessage"]?.takeIf { it.isNotBlank() }
+            ?: action.params["message"]?.takeIf { it.isNotBlank() }
+            ?: "Complete captcha/OTP, then tap Continue"
+        val timeoutMs = (action.params["pauseTimeoutMs"]?.toLongOrNull() ?: 0L).coerceIn(0L, 600_000L)
+        val onTimeout = action.params["pauseOnTimeout"].orEmpty().ifBlank { "STOP" }
+        val activeRecorder = (context.applicationContext as? com.example.PulseApplication)?.actionRecorder
+        if (activeRecorder != null) {
+          val step =
+            RecordedStep(
+              id = action.id,
+              kind = RecordedStepKind.PAUSE_FOR_USER,
+              label = action.label,
+              summary = msg,
+              pauseMessage = msg,
+              pauseTimeoutMs = timeoutMs,
+              pauseOnTimeout = onTimeout,
+            )
+          val res = activeRecorder.awaitUserResumeExternal(step, context)
+          ActionOutcome(executed = res.succeeded, partialWarning = !res.succeeded, message = res.message)
+        } else {
+          showNotification("Action required", msg)
+          val waitMs = if (timeoutMs > 0L) timeoutMs else 5_000L
+          delay(waitMs.coerceAtMost(30_000L))
+          ActionOutcome(executed = true, message = "Paused for user: $msg")
+        }
+      }
+      ActionType.WAIT_FOR_NETWORK -> {
+        val timeoutMs = (action.params["timeoutMs"]?.toLongOrNull() ?: 15_000L).coerceIn(1_000L, 120_000L)
+        waitForNetwork(timeoutMs)
+      }
+      ActionType.WAIT_FOR_OTP -> {
+        val pkgFilter = action.params["otpPackageFilter"].orEmpty()
+        val regex = action.params["otpRegex"].orEmpty().ifBlank { OtpExtractor.DEFAULT_OTP_REGEX }
+        val timeoutMs = (action.params["timeoutMs"]?.toLongOrNull() ?: 45_000L).coerceIn(5_000L, 300_000L)
+        val otp =
+          PulseOtpNotificationListenerService.awaitOtp(
+            packageOrPattern = pkgFilter,
+            regexPattern = regex,
+            timeoutMs = timeoutMs,
+          )
+        if (otp == null) {
+          ActionOutcome(
+            executed = false,
+            partialWarning = true,
+            message = "OTP not received within ${timeoutMs / 1000}s",
+          )
+        } else {
+          val masked = FieldTypeMapper.maskValue(otp, isSecret = true)
+          val service = PulseAccessibilityService.instance
+          if (service == null) {
+            ActionOutcome(
+              executed = false,
+              partialWarning = true,
+              message = "OTP received ($masked) but Accessibility Service is disabled",
+            )
+          } else {
+            val step = ActionRecorderEngine().fromMacroActions(listOf(action)).first()
+              .copy(kind = RecordedStepKind.INPUT_TEXT, isSecret = true)
+            val typed =
+              if (step.viewId.isNotBlank() || step.hint.isNotBlank() || step.contentDescription.isNotBlank() || step.editableIndex >= 0) {
+                service.replayStepWithWait(step, otp, {}, { false }).succeeded
+              } else {
+                service.inputTextIntoFocusedNode(otp)
+              }
+            ActionOutcome(
+              executed = typed,
+              partialWarning = !typed,
+              message = if (typed) "OTP received & entered ($masked)" else "OTP received ($masked) but typing failed",
+            )
+          }
+        }
+      }
+      ActionType.CLEAR_APP_DATA -> {
+        val pkg = action.params["clearAppDataPackage"]?.takeIf { it.isNotBlank() }
+          ?: action.params["packageName"].orEmpty()
+        clearAppDataWithFallback(pkg)
+      }
+      ActionType.AIRPLANE_MODE -> {
+        val enabled = action.params["airplaneModeEnabled"]?.toBooleanStrictOrNull() ?: true
+        setAirplaneModeWithFallback(enabled)
       }
       ActionType.SHOW_NOTIFICATION -> {
         val title = action.params["title"].orEmpty().ifBlank { "PulseMacro Alert" }
@@ -962,6 +1138,269 @@ class SystemActionExecutor(private val context: Context) {
         val resp = httpGet(url)
         ActionOutcome(executed = resp.first, partialWarning = !resp.first, message = resp.second)
       }
+      ActionType.HTTP_REQUEST -> {
+        val method = action.params["method"].orEmpty().ifBlank { "POST" }
+        val url = action.params["url"].orEmpty()
+        val headers = action.params["headers"].orEmpty()
+        val body = action.params["body"].orEmpty()
+        val saveVar = action.params["saveToVar"].orEmpty().trim()
+        val (ok, code, respBody) =
+          ExtendedActionHelpers.httpRequest(httpClient, method, url, headers, body)
+        val updates = if (ok && saveVar.isNotEmpty()) mapOf(saveVar to respBody) else emptyMap()
+        ActionOutcome(
+          executed = ok,
+          partialWarning = !ok,
+          message = "HTTP $method $code: ${respBody.take(140).replace("\n", " ")}",
+          varUpdates = updates,
+        )
+      }
+      ActionType.WAIT_ELEMENT_GONE -> {
+        val target = action.params["waitText"]?.takeIf { it.isNotBlank() }
+          ?: action.params["targetText"].orEmpty()
+        val timeoutMs = (action.params["timeoutMs"]?.toLongOrNull() ?: 10_000L).coerceIn(1_000L, 120_000L)
+        val service = PulseAccessibilityService.instance
+        if (service == null) {
+          ActionOutcome(
+            executed = false,
+            partialWarning = true,
+            message = "Wait Until Disappears requires Accessibility Service enabled",
+          )
+        } else {
+          val gone = service.waitUntilTextGone(target, timeoutMs)
+          ActionOutcome(
+            executed = gone,
+            partialWarning = !gone,
+            message = if (gone) "'$target' disappeared" else "'$target' still visible after ${timeoutMs / 1000}s",
+          )
+        }
+      }
+      ActionType.SCROLL_UNTIL_FOUND -> {
+        val target = action.params["targetText"].orEmpty()
+        val dir = action.params["direction"].orEmpty().ifBlank { "DOWN" }
+        val maxScrolls = (action.params["maxScrolls"]?.toIntOrNull() ?: 8).coerceIn(1, 30)
+        val clickWhenFound = action.params["clickWhenFound"]?.toBooleanStrictOrNull() ?: false
+        val service = PulseAccessibilityService.instance
+        if (service == null) {
+          ActionOutcome(
+            executed = false,
+            partialWarning = true,
+            message = "Scroll Until Found requires Accessibility Service enabled",
+          )
+        } else {
+          val (found, msg) = service.scrollUntilTextFound(target, dir, maxScrolls, clickWhenFound)
+          ActionOutcome(executed = found, partialWarning = !found, message = msg)
+        }
+      }
+      ActionType.READ_SCREEN_TEXT -> {
+        val query = action.params["query"].orEmpty()
+        val saveVar = action.params["saveToVar"].orEmpty().trim().ifBlank { "screen_text" }
+        val service = PulseAccessibilityService.instance
+        if (service == null) {
+          ActionOutcome(
+            executed = false,
+            partialWarning = true,
+            message = "Read Screen Text requires Accessibility Service enabled",
+          )
+        } else {
+          val text = service.extractTextFromNode(query)
+          ActionOutcome(
+            executed = text.isNotEmpty(),
+            partialWarning = text.isEmpty(),
+            message = if (text.isNotEmpty()) "Read '$saveVar' (${text.length} chars)" else "No matching text found for '$query'",
+            varUpdates = if (text.isNotEmpty()) mapOf(saveVar to text) else emptyMap(),
+          )
+        }
+      }
+      ActionType.SCREEN_TEXT_OCR -> {
+        val saveVar = action.params["saveToVar"].orEmpty().trim().ifBlank { "visible_text" }
+        val ocrMode = action.params["ocrMode"].orEmpty().ifBlank { "AUTO" }
+        val service = PulseAccessibilityService.instance
+        if (service == null) {
+          ActionOutcome(
+            executed = false,
+            partialWarning = true,
+            message = "Screen OCR requires Accessibility Service enabled",
+          )
+        } else {
+          val (text, sourceLabel) = ScreenOcrHelper.readScreenText(service, ocrMode)
+          ActionOutcome(
+            executed = text.isNotEmpty(),
+            partialWarning = text.isEmpty(),
+            message =
+              if (text.isNotEmpty()) "Captured ${text.length} chars via $sourceLabel into '$saveVar'"
+              else "No text detected on screen",
+            varUpdates = mapOf(saveVar to text),
+          )
+        }
+      }
+      ActionType.SET_VARIABLE -> {
+        val name = action.params["varName"].orEmpty().trim()
+        val op = action.params["op"].orEmpty().ifBlank { "SET" }
+        val operandA = action.params["operandA"].orEmpty()
+        val operandB = action.params["operandB"].orEmpty()
+        val current = action.params["currentValue"].orEmpty()
+        if (name.isEmpty()) {
+          ActionOutcome(executed = false, message = "Variable name is empty")
+        } else {
+          val result = ExtendedActionHelpers.applyVariableOperation(current, op, operandA, operandB)
+          ActionOutcome(
+            executed = true,
+            message = "Var '$name' ($op) -> ${result.take(40)}",
+            varUpdates = mapOf(name to result),
+          )
+        }
+      }
+      ActionType.SET_CLIPBOARD -> {
+        val value = action.params["text"].orEmpty()
+        runCatching {
+          val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+          cm.setPrimaryClip(android.content.ClipData.newPlainText("PulseDroid", value))
+          ActionOutcome(executed = true, message = "Clipboard set (${value.length} chars)")
+        }.getOrElse {
+          ActionOutcome(executed = false, partialWarning = true, message = "Clipboard set failed: ${it.message}")
+        }
+      }
+      ActionType.GET_CLIPBOARD -> {
+        val saveVar = action.params["saveToVar"].orEmpty().trim().ifBlank { "clipboard" }
+        runCatching {
+          val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+          val text = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+          ActionOutcome(
+            executed = true,
+            message = "Read clipboard (${text.length} chars) into '$saveVar'",
+            varUpdates = mapOf(saveVar to text),
+          )
+        }.getOrElse {
+          ActionOutcome(executed = false, partialWarning = true, message = "Clipboard read failed: ${it.message}")
+        }
+      }
+      ActionType.SELECT_ALL -> {
+        val service = PulseAccessibilityService.instance
+        if (service == null) {
+          ActionOutcome(executed = false, partialWarning = true, message = "Select All requires Accessibility Service")
+        } else {
+          val ok = service.selectAllInFocusedNode()
+          ActionOutcome(executed = ok, partialWarning = !ok, message = if (ok) "Selected all text" else "No focused text field")
+        }
+      }
+      ActionType.CLEAR_FIELD -> {
+        val service = PulseAccessibilityService.instance
+        if (service == null) {
+          ActionOutcome(executed = false, partialWarning = true, message = "Clear Field requires Accessibility Service")
+        } else {
+          val ok = service.clearFocusedField()
+          ActionOutcome(executed = ok, partialWarning = !ok, message = if (ok) "Cleared focused field" else "No editable field focused")
+        }
+      }
+      ActionType.DISMISS_KEYBOARD -> {
+        val service = PulseAccessibilityService.instance
+        if (service == null) {
+          ActionOutcome(executed = false, partialWarning = true, message = "Dismiss Keyboard requires Accessibility Service")
+        } else {
+          val ok = service.dismissKeyboard()
+          ActionOutcome(executed = ok, partialWarning = !ok, message = if (ok) "Dismissed keyboard" else "Could not dismiss keyboard")
+        }
+      }
+      ActionType.PRESS_KEY -> {
+        val keyName = action.params["keyName"].orEmpty().ifBlank { "ENTER" }
+        val service = PulseAccessibilityService.instance
+        if (keyName.startsWith("MEDIA_", ignoreCase = true)) {
+          ExtendedActionHelpers.dispatchMediaKey(context, keyName.removePrefix("MEDIA_"))
+        } else if (service == null) {
+          ActionOutcome(executed = false, partialWarning = true, message = "Press Key requires Accessibility Service")
+        } else {
+          val ok = service.performBackspaceOrSpecialKey(keyName)
+          ActionOutcome(executed = ok, partialWarning = !ok, message = if (ok) "Pressed $keyName" else "Key $keyName not handled")
+        }
+      }
+      ActionType.FORCE_STOP_APP -> {
+        val pkg = action.params["packageName"].orEmpty()
+        ExtendedActionHelpers.forceStopApp(context, pkg)
+      }
+      ActionType.OPEN_URL_INTENT -> {
+        val uri = action.params["uri"].orEmpty()
+        ExtendedActionHelpers.openUrlOrIntent(context, uri)
+      }
+      ActionType.GLOBAL_RECENTS -> performGlobal(AccessibilityService.GLOBAL_ACTION_RECENTS, "Recents")
+      ActionType.GLOBAL_NOTIFICATIONS ->
+        performGlobal(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS, "Notifications")
+      ActionType.GLOBAL_LOCK_SCREEN -> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+          performGlobal(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN, "Lock Screen")
+        } else {
+          ActionOutcome(executed = false, partialWarning = true, message = "Lock Screen requires Android 9+")
+        }
+      }
+      ActionType.GLOBAL_SPLIT_SCREEN ->
+        performGlobal(AccessibilityService.GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN, "Split Screen")
+      ActionType.MEDIA_CONTROL -> {
+        val cmd = action.params["mediaCommand"].orEmpty().ifBlank { "PLAY_PAUSE" }
+        ExtendedActionHelpers.dispatchMediaKey(context, cmd)
+      }
+      ActionType.SET_RINGER_MODE -> {
+        val mode = action.params["ringerMode"].orEmpty().ifBlank { "VIBRATE" }.uppercase()
+        runCatching {
+          val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+          val target =
+            when (mode) {
+              "NORMAL", "RING" -> AudioManager.RINGER_MODE_NORMAL
+              "SILENT" -> AudioManager.RINGER_MODE_SILENT
+              else -> AudioManager.RINGER_MODE_VIBRATE
+            }
+          am.ringerMode = target
+          ActionOutcome(executed = true, message = "Ringer mode -> $mode")
+        }.getOrElse {
+          ActionOutcome(executed = false, partialWarning = true, message = "Ringer mode needs Do Not Disturb access")
+        }
+      }
+      ActionType.KEEP_SCREEN_ON -> {
+        if (!Settings.System.canWrite(context)) {
+          ActionOutcome(executed = false, partialWarning = true, message = "Screen Timeout requires Modify System Settings")
+        } else {
+          val ms = (action.params["timeoutMs"]?.toIntOrNull() ?: 60_000).coerceIn(15_000, 1_800_000)
+          runCatching {
+            Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, ms)
+            ActionOutcome(executed = true, message = "Screen timeout -> ${ms / 1000}s")
+          }.getOrElse {
+            ActionOutcome(executed = false, partialWarning = true, message = "Screen timeout failed: ${it.message}")
+          }
+        }
+      }
+      ActionType.DEVICE_TOGGLE -> {
+        val toggle = action.params["toggleType"].orEmpty().ifBlank { "WIFI" }
+        val enabled = action.params["enabled"]?.toBooleanStrictOrNull() ?: true
+        ExtendedActionHelpers.toggleDeviceSetting(context, toggle, enabled)
+      }
+      ActionType.FILE_OPERATION -> {
+        val mode = action.params["fileMode"].orEmpty().ifBlank { "WRITE" }
+        val fileName = action.params["fileName"].orEmpty()
+        val content = action.params["content"].orEmpty()
+        val saveVar = action.params["saveToVar"].orEmpty().trim()
+        val (ok, msgOrContent) = ExtendedActionHelpers.performFileOperation(context, mode, fileName, content)
+        val updates =
+          if (ok && mode.equals("READ", ignoreCase = true) && saveVar.isNotEmpty()) {
+            mapOf(saveVar to msgOrContent)
+          } else emptyMap()
+        ActionOutcome(
+          executed = ok,
+          partialWarning = !ok,
+          message = if (ok && mode.equals("READ", ignoreCase = true)) "Read ${msgOrContent.length} chars from $fileName" else msgOrContent,
+          varUpdates = updates,
+        )
+      }
+      ActionType.SHARE_OR_SEND -> {
+        val mode = action.params["shareMode"].orEmpty().ifBlank { "SHARE" }
+        val target = action.params["target"].orEmpty()
+        val subject = action.params["subject"].orEmpty()
+        val body = action.params["body"].orEmpty()
+        ExtendedActionHelpers.launchShareOrSend(context, mode, target, subject, body)
+      }
+      ActionType.IF_CONDITION,
+      ActionType.LOOP_REPEAT,
+      ActionType.RUN_MACRO,
+      ActionType.STOP_MACRO,
+      ActionType.READ_AND_FILL_MY_DATA ->
+        ActionOutcome(executed = true, message = "Flow control (${action.type.title}) handled by engine")
       ActionType.RUN_CUSTOM_SCRIPT -> {
         val code = action.params["code"].orEmpty()
         if (code.isBlank()) {
@@ -1246,6 +1685,14 @@ class SystemActionExecutor(private val context: Context) {
           }
         }
         .getOrElse { false to "HTTP failed: ${it.message}" }
+    }
+
+  suspend fun readClipboardText(): String =
+    withContext(Dispatchers.Main) {
+      runCatching {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+      }.getOrDefault("")
     }
 
   fun isNetworkConnected(): Boolean {
