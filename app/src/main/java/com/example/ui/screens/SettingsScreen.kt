@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -664,22 +665,24 @@ fun SettingsScreen(
                   exportAllLauncher.launch("pulsedroid_macros_backup.json")
                 },
                 enabled = allMacros.isNotEmpty(),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("settings_export_all_button"),
               ) {
                 Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.size(6.dp))
-                Text("Export All")
+                Text("Export All", maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
               OutlinedButton(
                 onClick = {
                   haptics.click()
                   importAllLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                 },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("settings_import_all_button"),
               ) {
                 Icon(Icons.Filled.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.size(6.dp))
-                Text("Import JSON")
+                Text("Import JSON", maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
             }
           }

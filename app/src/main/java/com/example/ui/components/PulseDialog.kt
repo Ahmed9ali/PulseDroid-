@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -70,7 +70,11 @@ fun PulseDialog(
       ),
   ) {
     BoxWithConstraints(
-      modifier = Modifier.fillMaxWidth().imePadding().padding(horizontal = 16.dp, vertical = 20.dp),
+      modifier =
+        Modifier.fillMaxWidth()
+          .systemBarsPadding()
+          .imePadding()
+          .padding(horizontal = 16.dp, vertical = 16.dp),
       contentAlignment = Alignment.Center,
     ) {
       val maxDialogHeight = (maxHeight * maxHeightFraction).coerceAtLeast(220.dp)
@@ -168,13 +172,12 @@ fun PulseDialog(
           )
           // Pinned compact footer
           Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.End,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
           ) {
             if (dismissButton != null) {
               dismissButton()
-              Spacer(Modifier.width(6.dp))
             }
             confirmButton()
           }

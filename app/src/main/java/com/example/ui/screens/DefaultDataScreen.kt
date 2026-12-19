@@ -28,7 +28,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -211,9 +210,9 @@ fun DefaultDataScreen(
       }
     } else {
       LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(innerPadding),
+        modifier = Modifier.fillMaxSize().padding(innerPadding).testTag("default_data_list"),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         items(items = fields, key = { it.id }) { field ->
           val isSecret = SecretVault.isSecretField(field)
@@ -233,8 +232,8 @@ fun DefaultDataScreen(
           ) {
             Column(
               modifier =
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 14.dp),
-              verticalArrangement = Arrangement.spacedBy(2.dp),
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 10.dp),
+              verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
               Row(
                 modifier = Modifier.fillMaxWidth(),

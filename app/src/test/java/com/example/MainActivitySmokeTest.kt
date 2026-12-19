@@ -4,6 +4,8 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -11,7 +13,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import com.example.engine.SecretVault
+import javax.crypto.KeyGenerator
+import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +29,17 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "w360dp-h800dp-xhdpi")
 class MainActivitySmokeTest {
   @get:Rule val composeRule = createAndroidComposeRule<MainActivity>()
+
+  @Before
+  fun setUpVault() {
+    val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+    SecretVault.overrideCipherForTesting(SecretVault.createKeyCipher(key))
+  }
+
+  @After
+  fun tearDownVault() {
+    SecretVault.overrideCipherForTesting(null)
+  }
 
   @Test
   fun launchesAndNavigatesAllTabsIncludingRecorderAndAccountFlow() {
@@ -52,8 +70,22 @@ class MainActivitySmokeTest {
     composeRule.onNodeWithTag("my_data_generate_button").performClick()
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("default_data_generate_button").assertDoesNotExist()
+    composeRule.waitUntil(timeoutMillis = 5_000) {
+      runCatching {
+        composeRule
+          .onNodeWithTag("default_data_list")
+          .performScrollToNode(hasText("Date of Birth"))
+        true
+      }.getOrDefault(false)
+    }
     composeRule.onNodeWithText("Date of Birth").assertIsDisplayed()
+    composeRule
+      .onNodeWithTag("default_data_list")
+      .performScrollToNode(hasText("Email"))
     composeRule.onNodeWithText("Email").assertIsDisplayed()
+    composeRule
+      .onNodeWithTag("default_data_list")
+      .performScrollToNode(hasText("OTP Code"))
     composeRule.onNodeWithText("OTP Code").assertIsDisplayed()
     composeRule.onNodeWithTag("default_data_back_button").performClick()
     composeRule.waitForIdle()
@@ -91,10 +123,16 @@ class MainActivitySmokeTest {
     composeRule.onNodeWithTag("picker_back_button").assertIsDisplayed()
     composeRule.onNodeWithTag("trigger_option_TIME_INTERVAL").assertIsDisplayed()
     composeRule.onNodeWithTag("trigger_option_MANUAL_QUICK").assertIsDisplayed()
-    composeRule.onNodeWithTag("trigger_option_BATTERY_LEVEL").assertDoesNotExist()
+    composeRule
+      .onNodeWithTag("picker_list")
+      .performScrollToNode(hasTestTag("trigger_option_BATTERY_LEVEL"))
+    composeRule.onNodeWithTag("trigger_option_BATTERY_LEVEL").assertIsDisplayed()
+    composeRule
+      .onNodeWithTag("picker_list")
+      .performScrollToNode(hasTestTag("trigger_option_MANUAL_QUICK"))
     composeRule.onNodeWithTag("trigger_option_MANUAL_QUICK").performClick()
     composeRule.waitForIdle()
-    composeRule.onNodeWithText("Add Trigger").performClick()
+    composeRule.onNode(hasText("Add Trigger") and hasClickAction()).performClick()
     composeRule.waitForIdle()
     composeRule
       .onNodeWithTag("trigger_section_card")
@@ -117,7 +155,12 @@ class MainActivitySmokeTest {
     composeRule.onNodeWithTag("editor_nav_load").assertIsDisplayed()
     composeRule.onNodeWithTag("editor_nav_variable").assertIsDisplayed()
     composeRule.onNodeWithTag("editor_nav_create").assertIsDisplayed().performClick()
-    composeRule.waitForIdle()
+    composeRule.waitUntil(timeoutMillis = 5_000) {
+      runCatching {
+        composeRule.onNodeWithTag("nav_templates").assertIsDisplayed()
+        true
+      }.getOrDefault(false)
+    }
 
     composeRule.onNodeWithTag("nav_templates").performClick()
     composeRule.waitForIdle()

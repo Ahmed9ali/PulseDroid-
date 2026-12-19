@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
@@ -442,7 +444,7 @@ fun MacroSplitRunButton(
       if (onEditSteps != null) {
         DropdownMenuItem(
           text = { Text("Edit steps") },
-          leadingIcon = { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
+          leadingIcon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) },
           onClick = {
             haptics.click()
             menuExpanded = false
@@ -453,7 +455,7 @@ fun MacroSplitRunButton(
       if (onRepeatRun != null) {
         DropdownMenuItem(
           text = { Text("Repeat run") },
-          leadingIcon = { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null) },
+          leadingIcon = { Icon(Icons.Filled.Repeat, contentDescription = null) },
           onClick = {
             haptics.click()
             menuExpanded = false

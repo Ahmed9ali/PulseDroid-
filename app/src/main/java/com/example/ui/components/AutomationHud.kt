@@ -710,7 +710,6 @@ private fun HudStepRow(
       if (allowEdit) {
         IconButton(
           onClick = onDelete,
-          modifier = Modifier.size(36.dp),
         ) {
           Icon(
             Icons.Filled.Close,

@@ -38,7 +38,6 @@ import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -292,9 +291,16 @@ fun DataTableDetailScreen(
                 val detected = FieldTypeMapper.classifyColumnName(col)
                 val chipSuffix =
                   if (detected != FieldType.UNKNOWN) " (${detected.chipLabel})" else ""
+                val canRemove = table.columns.size > 1
                 InputChip(
                   selected = detected != FieldType.UNKNOWN,
-                  onClick = {},
+                  enabled = canRemove || detected != FieldType.UNKNOWN,
+                  onClick = {
+                    if (canRemove) {
+                      haptics.tick()
+                      onRemoveColumn(col)
+                    }
+                  },
                   label = {
                     Text(
                       text = "$col$chipSuffix",
@@ -303,18 +309,13 @@ fun DataTableDetailScreen(
                     )
                   },
                   trailingIcon =
-                    if (table.columns.size > 1) {
+                    if (canRemove) {
                       {
-                        IconButton(
-                          onClick = { onRemoveColumn(col) },
-                          modifier = Modifier.size(20.dp),
-                        ) {
-                          Icon(
-                            Icons.Filled.Close,
-                            contentDescription = "Remove column $col",
-                            modifier = Modifier.size(14.dp),
-                          )
-                        }
+                        Icon(
+                          Icons.Filled.Close,
+                          contentDescription = "Remove column $col",
+                          modifier = Modifier.size(16.dp),
+                        )
                       }
                     } else null,
                 )

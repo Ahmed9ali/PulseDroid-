@@ -69,7 +69,6 @@ import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.outlined.AccessibilityNew
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ContainedLoadingIndicator
@@ -1128,6 +1127,9 @@ fun ActionRecorderScreen(
   if (showSaveDialog) {
     PulseDialog(
       onDismissRequest = { showSaveDialog = false },
+      icon = Icons.Filled.Save,
+      overline = "Save Macro",
+      subtitle = "Save ${recordedSteps.size} recorded step(s) to your library",
       title = { Text("Save Recorded Macro") },
       text = {
         Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {

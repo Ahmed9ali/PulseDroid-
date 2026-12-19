@@ -77,6 +77,13 @@ fun MacroBlockPickerScreen(
 
   var query by rememberSaveable(section) { mutableStateOf(initialQuery) }
 
+  val allowedTriggers = remember {
+    listOf(TriggerType.TIME_INTERVAL, TriggerType.MANUAL_QUICK) +
+      TriggerType.entries.filter {
+        it != TriggerType.TIME_INTERVAL && it != TriggerType.MANUAL_QUICK
+      }
+  }
+
   val allowedActions = remember {
     listOf(
       // Clicks & UI Interaction
@@ -165,7 +172,7 @@ fun MacroBlockPickerScreen(
 
   val sectionSubtitle =
     when (section) {
-      BlockPickerSection.TRIGGER -> "Choose a Manual trigger to start this macro"
+      BlockPickerSection.TRIGGER -> "Choose what triggers this macro to run"
       BlockPickerSection.CONSTRAINT -> "Add optional rules that must pass before running"
       BlockPickerSection.ACTION -> "Choose an action to add to this macro"
     }
@@ -241,7 +248,7 @@ fun MacroBlockPickerScreen(
       )
 
       LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().testTag("picker_list"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
@@ -256,7 +263,6 @@ fun MacroBlockPickerScreen(
 
         when (section) {
           BlockPickerSection.TRIGGER -> {
-            val allowedTriggers = TriggerType.entries
             val q = query.trim()
             val matchingTriggers =
               if (q.isBlank()) allowedTriggers

@@ -227,7 +227,7 @@ fun MacrosScreen(
                   ) {
                     Icon(
                       imageVector = Icons.Filled.Add,
-                      contentDescription = "Add Macro",
+                      contentDescription = null,
                       tint = MaterialTheme.colorScheme.onPrimary,
                       modifier = Modifier.padding(8.dp),
                     )
@@ -322,7 +322,7 @@ private fun HomeSecondaryCard(
         ) {
           Icon(
             imageVector = icon,
-            contentDescription = title,
+            contentDescription = null,
             tint = iconTint,
             modifier = Modifier.padding(9.dp),
           )
